@@ -9,7 +9,7 @@ import socket
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .downloads import BLOCK, download_model, file_size, remaining_bytes, verified_file
@@ -47,6 +47,24 @@ VISION = Model("Qwen3.5-0.8B Vision", "Qwen3.5-0.8B-Q4_0.gguf", VISION_REVISION,
                "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf", VISION_REPO)
 PROJECTOR = Model("Beeldadapter", "mmproj-Qwen3.5-0.8B-Q8_0.gguf", VISION_REVISION, 115923616,
                   "6c956be1be0cedf25f0c0452c0ec3d084608a5207ffca064f28ced88ace4d84d", VISION_REPO)
+COMPACT = replace(VISION, name="Qwen3.5-0.8B")
+ASSISTANT = Model("Qwen3.5-2B", "Qwen3.5-2B-Q4_K_M.gguf", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+                  1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+                  "unsloth/Qwen3.5-2B-GGUF")
+DETAILED = Model("Qwen3.5-4B", "Qwen3.5-4B-Q4_K_M.gguf", "e87f176479d0855a907a41277aca2f8ee7a09523",
+                 2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+                 "unsloth/Qwen3.5-4B-GGUF")
+
+
+def preferred_chat_model(ram, data):
+    folder = data / "models"
+    free = shutil.disk_usage(data).free
+    for model, minimum in ((DETAILED, 11), (ASSISTANT, 7)):
+        path = folder / model.filename
+        if ram >= minimum * 1024 ** 3 and (file_size(path) == model.size or
+                free >= remaining_bytes(path, model, parallel=True) + 250 * BLOCK):
+            return model
+    return COMPACT
 
 
 class DesktopSetup:
@@ -59,7 +77,9 @@ class DesktopSetup:
         if vision:
             self.directory /= "vision"
         self.threads = max(1, min(hardware["threads"] or 1, 6))
-        self.model = VISION if vision else LIGHT
+        ram = hardware.get("ram_bytes") or 0
+        self.preferred = VISION if vision else preferred_chat_model(ram, data)
+        self.model = self.preferred
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.process = None
@@ -92,6 +112,7 @@ class DesktopSetup:
             if self.process and self.process.poll() is None:
                 return
             self.state, self.detail = "starting", "Jesse bereidt zijn lokale taalmodel voor…"
+            self.model = self.preferred
             self.endpoint = None
             self.worker = threading.Thread(target=self.run, daemon=True)
             self.worker.start()
@@ -109,34 +130,45 @@ class DesktopSetup:
                 raise RuntimeError("De lokale modelengine ontbreekt. Installeer de nieuwste versie van Jesse opnieuw.")
             self.directory.mkdir(parents=True, exist_ok=True)
             if self.vision:
-                for asset in (VISION, PROJECTOR):
-                    path = self.directory / asset.filename
+                shared = self.directory.parent / VISION.filename
+                model_path = shared if file_size(shared) == VISION.size else self.directory / VISION.filename
+                for asset, path in ((VISION, model_path), (PROJECTOR, self.directory / PROJECTOR.filename)):
                     if not verified_file(path, asset):
+                        path = self.directory / asset.filename
                         path.unlink(missing_ok=True)
                         if not self.has_space(asset):
                             raise RuntimeError("Maak minstens 1 GB vrij voor het lokale beeldmodel.")
                         download_model(asset, path, self.stopped, self.set_status, workers=4)
+                        if asset is VISION:
+                            model_path = path
                     if self.stopped.is_set():
                         return
-                self.launch(self.directory / VISION.filename, self.runtime, "CPU")
+                self.launch(model_path, self.runtime, "CPU")
                 return
-            target = self.directory / LIGHT.filename
-            if not verified_file(target, LIGHT):
+            model = self.preferred
+            target = self.directory / model.filename
+            image_cache = self.directory / "vision" / model.filename
+            if model is COMPACT and verified_file(image_cache, model):
+                target = image_cache
+            elif not verified_file(target, model):
                 target.unlink(missing_ok=True)
                 try:
-                    if not self.has_space(LIGHT):
-                        raise RuntimeError("Er is onvoldoende vrije ruimte. Maak minstens 1 GB vrij en probeer opnieuw.")
-                    download_model(LIGHT, target, self.stopped, self.set_status, workers=4)
+                    if not self.has_space(model):
+                        raise RuntimeError(f"Er is onvoldoende vrije ruimte voor {model.name}.")
+                    download_model(model, target, self.stopped, self.set_status, workers=4)
                 except (OSError, RuntimeError):
-                    previous = self.directory / STANDARD.filename
-                    if self.stopped.is_set() or not verified_file(previous, STANDARD):
+                    fallbacks = (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT)
+                    for fallback in fallbacks:
+                        previous = self.directory / fallback.filename
+                        if self.stopped.is_set():
+                            return
+                        if fallback is not model and verified_file(previous, fallback):
+                            with self.lock:
+                                self.model = fallback
+                            target = previous
+                            break
+                    else:
                         raise
-                    with self.lock:
-                        self.model = STANDARD
-                    target = previous
-            if target.name == LIGHT.filename:
-                with self.lock:
-                    self.model = LIGHT
             if self.stopped.is_set():
                 return
             if self.gpu_runtime and vulkan_available(self.gpu_runtime):
@@ -178,7 +210,8 @@ class DesktopSetup:
             self.process = subprocess.Popen([
                 str(runtime), "--model", str(target), "--alias", self.model.name,
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
-                "--ctx-size", "4096", "--parallel", "1", "--threads", str(self.threads),
+                "--ctx-size", "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
+                "--parallel", "1", "--threads", str(self.threads),
                 "--n-gpu-layers", "999" if device == "Vulkan" else "0", "--no-webui", *vision_args,
             ], cwd=runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 creationflags=NO_CONSOLE)

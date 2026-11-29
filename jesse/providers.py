@@ -134,7 +134,7 @@ class Models:
     def candidates(self, mode, vision=False):
         rows = [m for m in self.catalog() if (m["vision"] if vision else not self.managed or not m["vision"])]
         ram = self.system["ram_bytes"]
-        if ram:
+        if ram and not self.managed:
             # Leave room for the operating system, KV cache, and runtime buffers.
             budget = int(ram * 0.65)
             rows = [model for model in rows if model["size"] <= budget]
@@ -186,6 +186,8 @@ class Models:
                 payload["response_format"] = {"type": "json_object"}
             elif model["source"] == "Jesse lokaal":
                 payload["repeat_penalty"] = 1.12
+            if model["name"].startswith("Qwen3.5-"):
+                payload["chat_template_kwargs"] = {"enable_thinking": False}
             if model["vision"]:
                 payload["temperature"] = 0.35
                 payload["repeat_penalty"] = 1.16

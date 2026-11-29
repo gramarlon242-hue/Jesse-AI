@@ -36,6 +36,28 @@ ROBLOX_SEARCH_TITLES = {"create a creature": "Create a Creature"}
 AUTOMATION_LOCK = threading.Lock()
 
 
+def browser_reference(prompt):
+    match = re.fullmatch(
+        r"(open|zoek)\s+(?:het|die|dat|deze)(?:\s+(?:site|website|pagina|spel))?"
+        r"\s+(?:op|in)\s+(?:google(?:\s+chrome)?|chrome)[.!?]?", prompt.strip(), re.I,
+    )
+    return match[1].lower() if match else None
+
+
+def browser_destination(action):
+    if action:
+        kind, label, value = action
+        if kind in ("website", "roblox_search"):
+            return label, value
+        if kind == "roblox_game":
+            return label, f"https://www.roblox.com/games/{value}"
+    return None
+
+
+def google_search(label):
+    return "website", label, "https://www.google.com/search?" + urlencode({"q": label})
+
+
 def roblox_command(text):
     compound = re.fullmatch(
         r"(?:(?:graag|please) )?(?:ga naar|open|surf naar|go to)\s+roblox\s*,?\s+en\s+"

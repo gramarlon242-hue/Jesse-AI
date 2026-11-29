@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.7.1
+
+- Jesse kiest een lokaal Qwen3.5-taalmodel op basis van beschikbaar geheugen en schijfruimte.
+- Rekensommen en narekeningen gebruiken exacte rekenkunde. Browseropdrachten kunnen verwijzen naar het vorige geopende adres in hetzelfde gesprek.
+- Bij een expliciete vraag over de eerdere foto kan Jesse die foto opnieuw bekijken. Fouten bij het starten van het fotomodel worden afzonderlijk gemeld.
+
 ## 0.7.0
 
 - **Opnieuw starten** controleert op updates, werkt Jesse indien nodig bij en opent de app opnieuw.

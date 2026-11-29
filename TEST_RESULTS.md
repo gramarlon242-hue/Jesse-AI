@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.7.1 werkte de installer versie 0.7.0 bij in Wine. De geïnstalleerde backend berekende de som uit de schermafbeelding exact en controleerde dezelfde uitkomst op twee vervolgvragen. Een nagebootste Chrome-aanroep bevestigde dat ‘open het op Google’ naar de eerder geopende Roblox-site verwees. Het lokale Qwen3.5-4B-model gebruikte de naam uit het vorige bericht en gaf bij een andere vraag een Nederlandse uitleg met taal- en inhoudsfouten. Qwen3.5-0.8B Vision herkende een rode PNG-bijlage. Tweeëntwintig Python-tests slaagden.
+
 Voor 0.7.0 wachtte de installer in Wine op het oude proces, werkte hij versie 0.6.9 bij en opende hij automatisch het nieuwe Jesse-proces. Chromium controleerde de herstartknop, de herstelstatus bij een mislukte controle en het bewaren van het geopende gesprek. De geïnstalleerde Windows-backend doorliep de vier chatberichten uit de schermafbeelding en stuurde met een nagebootste Chrome-aanroep de officiële Roblox-zoekpagina aan. Twintig Python-tests en de Go-updatertests slaagden.
 
 Voor 0.6.9 werkte de upgrade vanaf 0.6.8 in Wine. Het geïnstalleerde programma bevatte het nieuwe Windows-pictogram. Het lokale Qwen3.5-beeldmodel beantwoordde de vraag naar de kleur van een rode foto in het Nederlands. Chromium bevestigde foto-bijlage zonder tekst, voorbeeld, drie bolletjes, antwoord en weergave na heropenen. Chrome werd geverifieerd met een nagebootste aanroep. Negentien Python-tests slaagden.
