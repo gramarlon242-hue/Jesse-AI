@@ -2,11 +2,16 @@
 
 De integratiesuite start Jesse met tijdelijke SQLite-opslag, gebruikt een echte lokale qwen2.5 0.5B Q4_K_M via llama.cpp en bestuurt de interface via Chromium. FFmpeg met libflite rendert echte WAV-audio. Voor de optionele beeldtest wordt een draaiende ComfyUI met SD 1.5 gebruikt.
 
-Uitgevoerd op Linux x86-64, Python 3.12 en Chromium. Zes tests slaagden voor streaming chat, zichtbare cursor en documentdownload, WAV-download, bewaren en verwijderen van notities, verzoeken van vreemde origins en de centrale stop. Windows-specifieke werking is nog niet getest.
+Uitgevoerd op Linux x86-64, Python 3.12 en Chromium. Zeven integratietests slaagden voor streaming chat, zichtbare cursor en documentdownload, WAV-download, bewaren en verwijderen van notities, weigeren van verzoeken van vreemde origins, centrale stop en beeldgeneratie vanaf de chat. De chatopdracht opende de afbeeldingentab, vulde de prompt in, startte ComfyUI en bracht een echte PNG van 512×512 terug naar de chat. De eerste CPU-generatie duurde ongeveer twee minuten. Deze test controleert de technische workflow en bestandsafmetingen. De kwaliteit van het beeld hangt af van de prompt en het model.
+
+Dezelfde zeven tests slaagden met Ollama 0.40.19 en Qwen3.5 0.8B. Die variant controleert ook dat Jesse een visuele beoordeling van de gegenereerde PNG in de chat plaatst. Een afzonderlijke test met een PNG-bijlage controleerde of het lokale model de kleur van de vuurtoren kon herkennen.
+
+De drie PowerShell-scripts zijn syntactisch gecontroleerd. Windows-specifieke uitvoering, GPU-versnelling en de spraakengine van Windows moeten nog op Windows worden getest.
 
 ```sh
 python -m pip install playwright
 playwright install chromium
 JESSE_TEST_LLAMA_PORT=18081 python -m unittest discover -s tests -p integration.py -v
 JESSE_TEST_LLAMA_PORT=18081 JESSE_TEST_IMAGE=1 python -m unittest discover -s tests -p integration.py -v
+JESSE_TEST_OLLAMA=1 JESSE_TEST_IMAGE=1 python -m unittest discover -s tests -p integration.py -v
 ```

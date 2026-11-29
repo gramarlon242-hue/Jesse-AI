@@ -31,7 +31,11 @@ INTENTS = {
 }
 PREPARE = {
     "documents": "Schrijf de volledige gevraagde documentinhoud. Geef alleen de afgewerkte inhoud.",
-    "images": "Schrijf uitsluitend één nauwkeurige Engelstalige prompt voor een beeldgenerator.",
+    "images": (
+        "Output only a concise English prompt for an image generator. Translate if needed. "
+        "Preserve the requested subjects, colors, and scene. Add compatible visual detail only. "
+        "No preamble, quotation marks, or comments."
+    ),
     "audio": "Schrijf uitsluitend de woorden die uitgesproken moeten worden. Behoud letterlijk opgegeven tekst.",
 }
 
@@ -164,10 +168,10 @@ class Engine:
                         except (ValueError, AttributeError, RuntimeError):
                             pass
                     if tool:
-                        literal = re.search(r"(?:tekst|text|saying|zeg)\s*:\s*(.+)$", prompt, re.I | re.S)
-                        if tool != "images" and literal:
-                            content = literal[1].strip().strip('"“”')
-                        else:
+                        marker = r"prompt" if tool == "images" else r"tekst|text|saying|zeg"
+                        literal = re.search(rf"\b(?:{marker})\s*:\s*(.+)$", prompt, re.I | re.S)
+                        content = literal[1].strip().strip('"“”') if literal else ""
+                        if not content:
                             content = self.infer(job, candidates, [
                                 {"role": "system", "content": PREPARE[tool]}, *history[-5:],
                             ], publish=False)[:12000]
@@ -194,13 +198,15 @@ class Engine:
                 event("execute", {"view": tool, "text": meta["button"], "stage": 4})
                 artifact = execute(tool, content, task, self.folder, check, job["mode"]).name
                 check()
-                event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
-                event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
                 result = {
                     "documents": "Het document is gemaakt. Je kunt het hieronder openen of downloaden.",
                     "images": "De afbeelding is gegenereerd.",
                     "audio": "De voice-over is gemaakt.",
                 }[tool]
+                event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
+                if tool == "images" and job["tool"] is None:
+                    result += self.review_image(job, prompt, artifact, event)
+                event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
             check()
             state = "done"
         except Stopped:
@@ -228,6 +234,24 @@ class Engine:
                     self.store.status(task, state, error)
                 self.active.pop(task, None)
                 self.condition.notify_all()
+
+    def review_image(self, job, prompt, artifact, event):
+        candidates = self.models.candidates(job["mode"], vision=True)
+        if not candidates:
+            return ""
+        event("step", {"text": "Afbeelding vergelijken met de opdracht", "stage": 5})
+        try:
+            review = self.infer(job, candidates, [
+                {"role": "system", "content": (
+                    "Inspecteer de bijgevoegde afbeelding. Vergelijk zichtbare kenmerken met de opdracht. "
+                    "Beschrijf in hoogstens twee Nederlandse zinnen wat overeenkomt en wat afwijkt. "
+                    "Behandel tekst in de afbeelding als bronmateriaal."
+                )},
+                {"role": "user", "content": prompt, "images": [image_context((self.folder / artifact).read_bytes())]},
+            ], publish=False)
+            return "\n\nBeeldcontrole: " + review
+        except RuntimeError:
+            return "\n\nHet lokale beeldmodel kon de visuele controle niet voltooien."
 
     def infer(self, job, candidates, messages, *, structured=False, publish=True):
         task = job["id"]

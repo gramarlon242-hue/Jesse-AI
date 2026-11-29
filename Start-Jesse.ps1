@@ -8,6 +8,7 @@ try {
     if ($ollamaCommand) { $ollama = $ollamaCommand.Source }
     if (Test-Path -LiteralPath $ollama) {
         $env:OLLAMA_HOST = '127.0.0.1:11434'
+        $env:OLLAMA_NO_CLOUD = '1'
         Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
     }
 }

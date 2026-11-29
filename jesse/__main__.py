@@ -171,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             prompt, conversation = clean(body.get("prompt"), 12000), key(body.get("conversation"))
             tool, mode = body.get("tool"), body.get("mode", "auto")
             if (tool is not None and (not isinstance(tool, str) or tool not in TOOLS)
-                    or mode not in ("fast", "auto", "quality")):
+                    or mode not in ("fast", "balanced", "auto", "quality")):
                 raise ValueError("Ongeldige tool of prestatiemodus.")
             upload = read_attachment(body.get("attachment"))
             if upload and tool:

@@ -1,4 +1,4 @@
-"""Real local integration tests. Run with JESSE_TEST_LLAMA_PORT set."""
+"""Real local integration tests against Ollama or llama.cpp."""
 import json
 import os
 import re
@@ -20,15 +20,14 @@ class LocalApp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         port = os.environ.get("JESSE_TEST_LLAMA_PORT")
-        if not port:
-            raise unittest.SkipTest("Configureer JESSE_TEST_LLAMA_PORT voor een echt lokaal model.")
+        if not port and not os.environ.get("JESSE_TEST_OLLAMA"):
+            raise unittest.SkipTest("Configureer een echt lokaal model via JESSE_TEST_LLAMA_PORT of JESSE_TEST_OLLAMA.")
         cls.directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.directory.cleanup)
-        cls.server = subprocess.Popen(
-            [sys.executable, "-m", "jesse", "--no-open", "--port", "0",
-             "--data", cls.directory.name, "--llama-port", port],
-            stdout=subprocess.PIPE, text=True,
-        )
+        command = [sys.executable, "-m", "jesse", "--no-open", "--port", "0", "--data", cls.directory.name]
+        if port:
+            command.extend(("--llama-port", port))
+        cls.server = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
         cls.addClassCleanup(cls.stop_server)
         cls.base = cls.server.stdout.readline().strip()
         with urlopen(cls.base, timeout=5) as response:
@@ -145,14 +144,20 @@ class LocalApp(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("JESSE_TEST_IMAGE"), "Configureer JESSE_TEST_IMAGE met een echt ComfyUI-checkpoint.")
     def test_real_image_from_chat(self):
         self.page.locator("#mode").select_option("fast")
-        self.submit("Maak een afbeelding van een rode vuurtoren bij een kalme zee.")
+        self.submit("Create an image of a red lighthouse by a calm sea.")
         expect(self.page.locator("#view-images")).to_be_visible(timeout=60000)
-        expect(self.page.locator("#field-images")).not_to_have_value("", timeout=15000)
+        expect(self.page.locator("#field-images")).to_have_value(
+            re.compile(r"red lighthouse", flags=re.IGNORECASE), timeout=15000,
+        )
         expect(self.page.locator("#run-images")).to_have_class(re.compile("ai-target"), timeout=15000)
         image = self.page.locator("#messages img")
         expect(image).to_be_visible(timeout=600000)
         self.assertEqual(image.evaluate("img => img.naturalWidth"), 512)
         self.assertEqual(image.evaluate("img => img.naturalHeight"), 512)
+        if os.environ.get("JESSE_TEST_OLLAMA"):
+            expect(self.page.locator("#messages .assistant .content")).to_contain_text(
+                "Beeldcontrole:", timeout=60000,
+            )
 
 
 if __name__ == "__main__":

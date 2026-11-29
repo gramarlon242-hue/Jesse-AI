@@ -61,7 +61,7 @@ def generate_image(prompt, target, check, mode):
     )
     if not model or model not in names:
         raise RuntimeError("Start ComfyUI en installeer een compatibel SD 1.5-checkpoint. Zie README.")
-    steps = {"fast": 12, "auto": 20, "quality": 30}[mode]
+    steps = {"fast": 12, "balanced": 20, "auto": 20, "quality": 30}[mode]
     graph = {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": model}},
         "2": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["1", 1], "text": prompt}},

@@ -119,8 +119,10 @@ h2 { font-size: 13px; margin: 0; }
 .ai-cursor { pointer-events: none; position: fixed; z-index: 3; top: 0; left: 0; transition: transform .24s ease-out; color: var(--accent); font-size: 22px; filter: drop-shadow(0 1px 2px #0008); display: flex; gap: 2px; align-items: flex-end; }
 .ai-cursor span { display: inline-block; transform: rotate(225deg); }
 .ai-cursor b { background: var(--accent); color: var(--accent-text); font-size: 10px; line-height: 1.4; padding: 1px 5px; border-radius: 4px; }
+.cursor-click::after { content: ""; position: absolute; top: -4px; left: -4px; width: 22px; height: 22px; border: 2px solid var(--accent); border-radius: 50%; animation: cursor-ring .38s ease-out both; }
+@keyframes cursor-ring { from { opacity: .8; transform: scale(.55); } to { opacity: 0; transform: scale(1.65); } }
 .ai-target { outline: 2px solid var(--accent); outline-offset: 3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (max-width: 985px) { body { grid-template-columns: 168px minmax(320px, 1fr) 217px; } .inspector { padding: 12px 9px; } }
 @media (max-width: 720px) { body { grid-template-columns: 104px minmax(0, 1fr); } .rail { padding: 12px 5px; } .rail .brand { padding: 0 0 12px; gap: 4px; } .brand-mark { width: 25px; height: 25px; font-size: 15px; } .brand small, .rail-foot .status-dot, .inspector, .top-section, .top-divider { display: none; } .nav { gap: 2px; padding: 6px 3px; font-size: 10px; } .new { padding: 5px; font-size: 10px; gap: 2px; } .top { padding: 0 8px; } .rail-foot { font-size: 9px; } }
-@media (prefers-reduced-motion: reduce) { .ai-cursor { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ai-cursor { transition: none; } .cursor-click::after { animation: none; } }

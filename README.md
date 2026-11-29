@@ -20,11 +20,12 @@ Start ComfyUI op `127.0.0.1:8188`. Gebruik bij de handmatige ComfyUI-installatie
 
 - **Chat** streamt antwoorden van een lokaal taalmodel. Voeg TXT toe als bronmateriaal of gebruik PNG en JPEG met een herkend Ollama-model met beeldinvoer.
 - **Opdrachten** zoals “Maak een afbeelding van een rode vuurtoren bij zonsondergang” openen de juiste tab, vullen het veld in en brengen het resultaat terug naar de chat. Diezelfde tab kun je ook handmatig gebruiken.
+- Gebruik “Maak een afbeelding met prompt: …” om een beeldprompt letterlijk door te geven. Met een herkend lokaal beeldmodel kan Jesse een chatresultaat visueel vergelijken met de opdracht.
 - **Documenten** levert HTML-bestanden die je lokaal kunt openen. **Audio** maakt WAV-bestanden via een geïnstalleerde Windows-spraakstem. Op Linux gebruikt de audiotab FFmpeg met libflite en een Engelstalige stem.
 - Met **Live Activity** volg je taakstatus, gebruikte modellen en tools. Pauzeren houdt Jesse tegen bij het volgende uitvoeringspunt. Ollama en ComfyUI kunnen ondertussen werk afronden dat al naar de engine is gestuurd. Bij stoppen laat Jesse resultaten vallen. ComfyUI 0.46 of nieuwer ondersteunt het onderbreken van de betreffende generatie.
 - **Geheugen** bewaart bewerkbare notities en gesprekshistorie. De JSON-export bevat notities en gesprekken. De bijbehorende bestanden download je via **Bestanden**.
 
-De modelrouter gebruikt beschikbare lokale modellen die naar schatting in het werkgeheugen passen. **Snel** geeft kleinere modellen voorrang. **Automatisch** kiest eerst binnen een budget op basis van RAM en gedetecteerd VRAM. **Hoge kwaliteit** geeft het grootste passende model voorrang. Bij een modelstoring vóór het antwoorden probeert Jesse een volgende kandidaat. De beeldworkflow gebruikt respectievelijk 12, 20 en 30 samplingstappen.
+De modelrouter gebruikt beschikbare lokale modellen die naar schatting in het werkgeheugen passen. **Snel** geeft kleinere modellen voorrang. **Gebalanceerd** geeft een model tot circa 4 GiB voorrang. **Automatisch** kiest eerst binnen een budget op basis van RAM en gedetecteerd VRAM. **Hoge kwaliteit** geeft het grootste passende model voorrang. Bij een modelstoring vóór het antwoorden probeert Jesse een volgende kandidaat. De beeldworkflow gebruikt 12 stappen voor Snel, 20 voor Gebalanceerd en Automatisch, en 30 voor Hoge kwaliteit.
 
 ## Handmatig starten
 

@@ -18,7 +18,7 @@ const descriptions = {
 };
 const state = {
   view: "chat", conversation: crypto.randomUUID().replaceAll("-", ""), history: [],
-  session: null, watch: null, notesEditing: null, attachment: null, loading: false,
+  session: null, watch: null, notesEditing: null, attachment: null, loading: false, liveSignature: null,
 };
 const artifactUrls = new Map();
 
@@ -289,6 +289,9 @@ async function control(id, action) {
 }
 
 function renderLive(task, steps = state.watch?.steps || [], stage = state.watch?.stage || 0) {
+  const signature = JSON.stringify([task?.id, task?.state, task?.detail, task?.model, task?.tool, steps, stage]);
+  if (state.liveSignature === signature) return;
+  state.liveSignature = signature;
   const live = $("#live");
   if (!task) {
     live.replaceChildren(element("p", "Er is geen opdracht actief."));
@@ -342,11 +345,13 @@ async function switchChat(id, taskId) {
 }
 
 function hideCursor() {
-  $("#ai-cursor").hidden = true;
+  const cursor = $("#ai-cursor");
+  cursor.hidden = true;
+  cursor.classList.remove("cursor-click");
   document.querySelectorAll(".ai-target").forEach((node) => node.classList.remove("ai-target"));
 }
 
-function cursorOn(target) {
+function cursorOn(target, click = false) {
   if (!target?.getClientRects().length) return;
   const cursor = $("#ai-cursor");
   document.querySelectorAll(".ai-target").forEach((node) => node.classList.remove("ai-target"));
@@ -354,6 +359,10 @@ function cursorOn(target) {
   cursor.style.transform = "translate(" + (rect.left + Math.min(rect.width / 2, 100)) + "px,"
     + (rect.top + rect.height / 2) + "px)";
   cursor.hidden = false;
+  cursor.classList.remove("cursor-click");
+  if (click) requestAnimationFrame(() => {
+    if (!cursor.hidden && target.classList.contains("ai-target")) cursor.classList.add("cursor-click");
+  });
   target.classList.add("ai-target");
 }
 
@@ -378,7 +387,7 @@ async function applyEvent(stream, event) {
   if (value.text) stream.steps.push(value.text);
   if (!value.view || stream.replay || stream.yielded || !$("#follow").checked) return;
   if (kind === "navigate") {
-    cursorOn(document.querySelector('[data-view="' + value.view + '"]'));
+    cursorOn(document.querySelector('[data-view="' + value.view + '"]'), true);
     await wait(300);
     if (state.watch === stream && !stream.yielded) showView(value.view, true);
   } else if (kind === "fill") {
@@ -392,7 +401,7 @@ async function applyEvent(stream, event) {
     }
     if (state.watch === stream && !stream.yielded) field.value = value.input;
   } else if (kind === "execute") {
-    cursorOn($("#run-" + value.view));
+    cursorOn($("#run-" + value.view), true);
     await wait(320);
   }
 }
@@ -496,6 +505,10 @@ function clearNote() {
 
 async function boot() {
   document.documentElement.dataset.theme = localStorage.getItem("jesse-theme") || "dark";
+  const mode = localStorage.getItem("jesse-mode");
+  const select = $("#mode");
+  if (Array.from(select.options).some((option) => option.value === mode)) select.value = mode;
+  $("#follow").checked = localStorage.getItem("jesse-follow") !== "off";
   const session = await api("/api/session");
   state.session = session;
   makeToolViews(session.tools);
@@ -529,6 +542,11 @@ $("#chat-form").addEventListener("drop", (event) => {
 $("#attachment").addEventListener("change", (event) => void attach(event.target.files[0]).catch(showError));
 $("#emergency").addEventListener("click", () => void control(null, "stop").catch(showError));
 $("#reload-models").addEventListener("click", () => void refreshModels().catch(showError));
+$("#mode").addEventListener("change", (event) => localStorage.setItem("jesse-mode", event.target.value));
+$("#follow").addEventListener("change", (event) => {
+  localStorage.setItem("jesse-follow", event.target.checked ? "on" : "off");
+  if (!event.target.checked) hideCursor();
+});
 $("#theme").addEventListener("click", () => {
   const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   document.documentElement.dataset.theme = theme;
@@ -550,10 +568,12 @@ $("#export").addEventListener("click", () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }).catch(showError);
 });
-document.addEventListener("pointerdown", () => {
+function yieldCursor() {
   if (state.watch && !$("#ai-cursor").hidden) {
     state.watch.yielded = true;
     hideCursor();
   }
-});
+}
+document.addEventListener("pointerdown", yieldCursor);
+document.addEventListener("keydown", yieldCursor);
 void boot().catch(showError);

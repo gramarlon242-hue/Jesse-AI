@@ -95,8 +95,14 @@ class Models:
             rows = read_json(OLLAMA, "/api/tags", timeout=2)["models"]
             result = [
                 {"name": row["name"], "size": row["size"], "source": "Ollama",
-                 "vision": bool(re.match(r"^(qwen3\.5|qwen3-vl|llava|gemma4)(:|-|$)", row["name"]))}
+                 "vision": (
+                     "vision" in (row.get("capabilities") or [])
+                     or bool(re.match(r"^(qwen3\.5|qwen3-vl|llava|gemma4)(:|-|$)", row["name"]))
+                 )}
                 for row in rows
+                if not row.get("remote_model") and not row.get("remote_host")
+                and not re.search(r"(?:[:-]cloud)(?:$|[-:])", row["name"], re.I)
+                and (not row.get("capabilities") or "completion" in row["capabilities"])
             ]
         except (OSError, KeyError, ValueError):
             result = []
@@ -116,9 +122,12 @@ class Models:
             # Leave room for the operating system, KV cache, and runtime buffers.
             budget = int(ram * 0.65)
             rows = [model for model in rows if model["size"] <= budget]
-            if mode == "auto":
+            if mode in {"auto", "balanced"}:
                 vram = max((gpu["vram_mib"] for gpu in self.system["vram"]), default=0) * 1024 ** 2
-                preferred = max(int(budget * 0.55), int(vram * 0.78))
+                preferred = (
+                    max(int(budget * 0.55), int(vram * 0.78)) if mode == "auto" else
+                    min(budget, 4 * 1024 ** 3)
+                )
                 rows.sort(key=lambda model: (not 0 < model["size"] <= preferred, -model["size"]))
                 return rows
         rows.sort(key=lambda model: (not model["size"], model["size"] if mode == "fast" else -model["size"]))

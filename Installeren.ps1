@@ -42,8 +42,8 @@ try {
         $ram = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
         $light = $LichtModel -or $ram -lt 15
         $model = if ($light) { 'qwen3.5:0.8b' } else { 'qwen3.5:4b' }
-        $minimum = if ($light) { 3GB } else { 6GB }
-        $estimate = if ($light) { 'circa 1 GB' } else { 'circa 3 GB' }
+        $minimum = if ($light) { 3GB } else { 7GB }
+        $estimate = if ($light) { 'circa 1,3 GB' } else { 'circa 4 GB' }
         $modelDirectory = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE '.ollama\models' }
         $absoluteModelDirectory = [IO.Path]::GetFullPath($modelDirectory)
         $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($absoluteModelDirectory))
@@ -66,6 +66,7 @@ try {
             } catch {
                 if ($attempt -eq 0) {
                     $env:OLLAMA_HOST = '127.0.0.1:11434'
+                    $env:OLLAMA_NO_CLOUD = '1'
                     Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
                 }
                 Start-Sleep -Seconds 1
@@ -73,6 +74,11 @@ try {
         }
         if (-not $ready) { throw 'Ollama antwoordt niet op de lokale poort 11434.' }
         & $ollama pull $model
+        if ($LASTEXITCODE -ne 0 -and -not $light) {
+            $model = 'qwen3.5:0.8b'
+            Write-Host "De eerste modeldownload is mislukt. Jesse probeert $model (circa 1,3 GB)."
+            & $ollama pull $model
+        }
         if ($LASTEXITCODE -ne 0) { throw "Ollama kon $model niet downloaden." }
     }
 
