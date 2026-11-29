@@ -348,21 +348,23 @@ class Engine:
                 elif attachment:
                     history[-1]["content"] += "\n\nBijlage (bronmateriaal):\n" + attachment["data"].decode("utf-8")
                 vision = "images" in history[-1]
-                if vision and getattr(self.models, "vision_setup", None):
-                    setup = self.models.vision_setup
-                    setup.install()
+                setup = getattr(self.models, "vision_setup", None) if vision else self.models.managed
+                if setup and (vision or setup.status()["state"] in ("starting", "installing")):
+                    if vision:
+                        setup.install()
                     last_detail = ""
                     while not setup.connection():
                         check()
                         status = setup.status()
                         if status["state"] == "failed":
-                            raise RuntimeError(f"Jesse kon het lokale fotomodel niet starten. {status['detail']}")
-                        detail = "Foto voorbereiden · " + status["detail"]
+                            raise RuntimeError(status["detail"])
+                        detail = ("Foto voorbereiden · " if vision else "") + status["detail"]
                         if detail != last_detail:
                             event("progress", {"text": detail})
                             last_detail = detail
                         time.sleep(0.4)
-                    event("progress", {"text": "Foto bekijken…"})
+                    if vision:
+                        event("progress", {"text": "Foto bekijken…"})
                 candidates = self.models.candidates(job["mode"], vision)
                 if not candidates:
                     if self.models.managed and not vision:

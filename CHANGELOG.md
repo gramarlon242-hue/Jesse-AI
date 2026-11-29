@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.7.3
+
+- Grote model-, media- en appdownloads via Jesse gebruiken kleinere delen en maximaal twaalf gelijktijdige bereikverzoeken. Downloads uit oudere versies kunnen worden hervat.
+- Foto en compacte chat delen dezelfde modeldownload. Chatberichten wachten op het lokale model terwijl het wordt gedownload.
+
 ## 0.7.2
 
 - Jesse opent ook als het oude Windows-signaal nog bestaat. Een tweede start opent het bestaande venster of wacht tot de vorige sessie is afgesloten.

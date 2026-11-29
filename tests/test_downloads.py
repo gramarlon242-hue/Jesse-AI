@@ -119,3 +119,38 @@ class Downloads(TestCase):
         download_model(self.model, self.file, Event(), lambda *_: None, workers=4)
         self.assertEqual(self.file.read_bytes(), self.buffer)
         self.assertEqual(self.requests, [])
+
+    def test_chat_and_vision_share_one_resumed_download(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+        from jesse.desktop_setup import DesktopSetup, Model
+
+        asset = Model("test", "compact.gguf", "r", self.model.size, self.model.digest)
+        root = self.file.parent
+        vision = root / "vision"
+        vision.mkdir()
+        target = vision / asset.filename
+        target.with_suffix(".part").write_bytes(self.buffer[:262144])
+        setup = SimpleNamespace(stopped=Event(), set_status=lambda *_: None)
+        with patch("jesse.desktop_setup.VISION", asset), patch.object(Model, "url", self.model.url):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                paths = list(pool.map(lambda _: DesktopSetup.compact_model_path(setup, root), range(2)))
+        self.assertEqual(paths, [target, target])
+        self.assertEqual(target.read_bytes(), self.buffer)
+        self.assertEqual(len(self.requests), len(set(self.requests)))
+        self.assertTrue(all(int(r.split("=")[1].split("-")[0]) >= 262144 for r in self.requests))
+
+    def test_upgrade_keeps_old_chunks_and_fresh_download_uses_smaller_chunks(self):
+        folder = part_folder(self.file, self.model)
+        folder.mkdir()
+        (folder / "262144-524288.part").write_bytes(self.buffer[262144:524288])
+        with patch("jesse.downloads.FAST_PART", 65536):
+            download_model(self.model, self.file, Event(), lambda *_: None)
+            self.assertIn("bytes=0-262143", self.requests)
+            self.assertNotIn("bytes=262144-524287", self.requests)
+            self.assertEqual(self.file.read_bytes(), self.buffer)
+            self.requests.clear()
+            self.file.unlink()
+            download_model(self.model, self.file, Event(), lambda *_: None)
+            self.assertIn("bytes=0-65535", self.requests)
+            self.assertEqual(self.file.read_bytes(), self.buffer)

@@ -10,12 +10,16 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
 BLOCK = 1024 * 1024
 PART = 32 * BLOCK
+FAST_PART = 8 * BLOCK
+WORKERS = 12
+NETWORK_SLOTS = threading.BoundedSemaphore(WORKERS)
 PART_NAME = re.compile(r"(\d+)-(\d+)\.part")
 
 
@@ -95,9 +99,11 @@ def spans(partial, folder, size):
                 start, end = map(int, match.groups())
                 if 0 <= start < end <= size and file_size(path) <= end - start:
                     existing.setdefault(end, []).append((start, path))
+    # Existing 32 MiB segments retain their original boundaries across upgrades.
+    chunk = min(PART, FAST_PART) if (folder / "layout-8m").exists() or not folder.exists() else PART
     cursor = min(size, file_size(partial))
     while cursor < size:
-        end = min(size, (cursor // PART + 1) * PART)
+        end = min(size, (cursor // chunk + 1) * chunk)
         choices = [(origin, path) for origin, path in existing.get(end, []) if origin <= cursor <= origin + file_size(path)]
         origin, path = max(choices, key=lambda item: item[0] + file_size(item[1])) if choices else (
             cursor, folder / f"{cursor}-{end}.part",
@@ -159,7 +165,9 @@ def append_span(partial, span, stopped):
 
 
 def download_parallel(model, partial, folder, stopped, status, workers):
-    folder.mkdir(exist_ok=True)
+    if not folder.exists():
+        folder.mkdir()
+        (folder / "layout-8m").touch()
     plan = list(spans(partial, folder, model.size))
     used = {span.path for span in plan}
     for path in folder.iterdir():
@@ -178,6 +186,26 @@ def download_parallel(model, partial, folder, stopped, status, workers):
         start = max(span.start, span.filled)
         if start == span.end:
             return
+        for attempt in range(3):
+            with NETWORK_SLOTS:
+                if cancelled():
+                    return
+                try:
+                    fetch_range(span, max(start, span.filled))
+                    return
+                except HTTPError as exc:
+                    exc.close()
+                    if exc.code in (403, 416):
+                        raise RangeUnavailable() from exc
+                    if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                        raise
+                except (URLError, TimeoutError, ConnectionError, HTTPException):
+                    if attempt == 2:
+                        raise
+            if span.filled == span.end or stopped.wait(2 ** attempt):
+                return
+
+    def fetch_range(span, start):
         with open_range(model, start, span.end) as response:
             if not correct_range(response, model, start, span.end):
                 raise RangeUnavailable()
@@ -225,7 +253,7 @@ def download_sequential(model, partial, stopped, status, folder=None):
             raise RuntimeError("De modeldownload heeft een onverwachte grootte.")
 
 
-def download_model(model, target, stopped, status, *, workers=1):
+def download_model(model, target, stopped, status, *, workers=WORKERS):
     partial = target.with_suffix(".part")
     folder = part_folder(target, model)
     offset = file_size(partial)
@@ -237,7 +265,7 @@ def download_model(model, target, stopped, status, *, workers=1):
             return
         partial.unlink()
     try:
-        if workers > 1 and model.size - file_size(partial) >= 2 * PART:
+        if workers > 1 and model.size - file_size(partial) >= 2 * min(FAST_PART, PART):
             try:
                 download_parallel(model, partial, folder, stopped, status, workers)
             except RangeUnavailable:

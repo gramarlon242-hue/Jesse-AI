@@ -74,3 +74,23 @@ class ContextAndArithmetic(unittest.TestCase):
             self.assertEqual(conversation_calculation(app.store, math, "echt?"),
                              "Ik heb het nagerekend. De uitkomst is 108.727.856.394.782.040.")
             self.assertIsNone(conversation_calculation(app.store, browser, "echt?"))
+
+    def test_chat_waits_for_model_download(self):
+        from unittest.mock import Mock
+
+        with TemporaryDirectory() as folder, App(0, Path(folder), None) as app:
+            setup = Mock()
+            setup.status.return_value = {"state": "installing", "detail": "Download 8%"}
+            setup.connection.side_effect = [None, True]
+            app.models.managed = setup
+            app.models.candidates = Mock(return_value=[{"name": "Testmodel"}])
+            app.models.stream = Mock(return_value=iter(["Hallo!"]))
+            task = app.engine.submit("c" * 32, "Hoi Jesse", None, "auto", None)
+            for _ in range(100):
+                row = app.store.query("SELECT state FROM tasks WHERE id=?", task)[0]
+                if row["state"] in ("failed", "done"):
+                    break
+                time.sleep(0.03)
+            self.assertEqual(row["state"], "done")
+            events = app.store.query("SELECT value FROM events WHERE task=? AND kind='progress'", task)
+            self.assertIn("Download 8%", [json.loads(row["value"])["text"] for row in events])

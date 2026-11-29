@@ -156,16 +156,15 @@ class Resources:
             for asset in self.assets(name):
                 path = folder / asset.filename
                 if not verified_file(path, asset):
-                    parallel = asset in (SD_MODEL, IMAGE_MODEL)
-                    remaining = remaining_bytes(path, asset, parallel=parallel)
+                    remaining = remaining_bytes(path, asset, parallel=True)
                     if shutil.disk_usage(folder).free < remaining + 180 * 1024 ** 2:
                         raise RuntimeError("Er is onvoldoende ruimte voor dit mediapakket.")
                     if path.exists():
                         path.unlink()
-                    label = "Beeldmodel downloaden" if parallel else asset.filename
+                    label = "Beeldmodel downloaden" if asset in (SD_MODEL, IMAGE_MODEL) else asset.filename
                     download_model(asset, path, stop, lambda _, text: self.mark(
                         name, "downloading", f"{label} · {text.partition(' · ')[2]}" if " · " in text else text, stop,
-                    ), workers=4 if parallel else 1)
+                    ))
                 if stop.is_set():
                     self.mark(name, "available", "Download gepauzeerd.", stop)
                     return

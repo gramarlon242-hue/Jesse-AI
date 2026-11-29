@@ -67,6 +67,9 @@ def preferred_chat_model(ram, data):
     return COMPACT
 
 
+compact_cache_lock = threading.Lock()
+
+
 class DesktopSetup:
     def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False):
         self.runtime = runtime
@@ -130,45 +133,39 @@ class DesktopSetup:
                 raise RuntimeError("De lokale modelengine ontbreekt. Installeer de nieuwste versie van Jesse opnieuw.")
             self.directory.mkdir(parents=True, exist_ok=True)
             if self.vision:
-                shared = self.directory.parent / VISION.filename
-                model_path = shared if file_size(shared) == VISION.size else self.directory / VISION.filename
-                for asset, path in ((VISION, model_path), (PROJECTOR, self.directory / PROJECTOR.filename)):
-                    if not verified_file(path, asset):
-                        path = self.directory / asset.filename
-                        path.unlink(missing_ok=True)
-                        if not self.has_space(asset):
-                            raise RuntimeError("Maak minstens 1 GB vrij voor het lokale beeldmodel.")
-                        download_model(asset, path, self.stopped, self.set_status, workers=4)
-                        if asset is VISION:
-                            model_path = path
-                    if self.stopped.is_set():
-                        return
+                model_path = self.compact_model_path(self.directory.parent)
+                adapter = self.directory / PROJECTOR.filename
+                if not self.stopped.is_set() and not verified_file(adapter, PROJECTOR):
+                    if not self.has_space(PROJECTOR):
+                        raise RuntimeError("Maak meer ruimte vrij voor de lokale beeldadapter.")
+                    download_model(PROJECTOR, adapter, self.stopped, self.set_status)
+                if self.stopped.is_set():
+                    return
                 self.launch(model_path, self.runtime, "CPU")
                 return
             model = self.preferred
             target = self.directory / model.filename
-            image_cache = self.directory / "vision" / model.filename
-            if model is COMPACT and verified_file(image_cache, model):
-                target = image_cache
-            elif not verified_file(target, model):
-                target.unlink(missing_ok=True)
-                try:
+            try:
+                if model is COMPACT:
+                    target = self.compact_model_path(self.directory)
+                elif not verified_file(target, model):
+                    target.unlink(missing_ok=True)
                     if not self.has_space(model):
                         raise RuntimeError(f"Er is onvoldoende vrije ruimte voor {model.name}.")
-                    download_model(model, target, self.stopped, self.set_status, workers=4)
-                except (OSError, RuntimeError):
-                    fallbacks = (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT)
-                    for fallback in fallbacks:
-                        previous = self.directory / fallback.filename
-                        if self.stopped.is_set():
-                            return
-                        if fallback is not model and verified_file(previous, fallback):
-                            with self.lock:
-                                self.model = fallback
-                            target = previous
-                            break
-                    else:
-                        raise
+                    download_model(model, target, self.stopped, self.set_status)
+            except (OSError, RuntimeError):
+                fallbacks = (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT)
+                for fallback in fallbacks:
+                    previous = self.directory / fallback.filename
+                    if self.stopped.is_set():
+                        return
+                    if fallback is not model and verified_file(previous, fallback):
+                        with self.lock:
+                            self.model = fallback
+                        target = previous
+                        break
+                else:
+                    raise
             if self.stopped.is_set():
                 return
             if self.gpu_runtime and vulkan_available(self.gpu_runtime):
@@ -183,6 +180,23 @@ class DesktopSetup:
         except OSError:
             logging.exception("Local desktop model setup failed")
             self.set_status("failed", "Jesse kon het model niet voorbereiden. Controleer je internetverbinding en probeer opnieuw.")
+
+    def compact_model_path(self, root):
+        # Photo and compact chat can request the same weights simultaneously.
+        with compact_cache_lock:
+            paths = (root / VISION.filename, root / "vision" / VISION.filename)
+            for path in paths:
+                if verified_file(path, VISION):
+                    return path
+            target = min(paths, key=lambda path: remaining_bytes(path, VISION, parallel=True))
+            if self.stopped.is_set():
+                return target
+            target.parent.mkdir(parents=True, exist_ok=True)
+            remaining = remaining_bytes(target, VISION, parallel=True)
+            if shutil.disk_usage(target.parent).free < remaining + 250 * BLOCK:
+                raise RuntimeError("Maak meer ruimte vrij voor het lokale model.")
+            download_model(VISION, target, self.stopped, self.set_status)
+            return target
 
     def has_space(self, model):
         target = self.directory / model.filename
