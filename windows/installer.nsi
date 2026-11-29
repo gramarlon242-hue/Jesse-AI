@@ -1,0 +1,120 @@
+Target amd64-unicode
+!include "MUI2.nsh"
+!include "x64.nsh"
+!include "WinVer.nsh"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JesseAI"
+!define WEBVIEW_KEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+Name "Jesse AI"
+OutFile "${OUTPUT}"
+InstallDir "$LOCALAPPDATA\Programs\JesseAI"
+InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=1043 "ProductName" "Jesse AI"
+VIAddVersionKey /LANG=1043 "FileDescription" "Jesse AI Windows-installatie"
+VIAddVersionKey /LANG=1043 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1043 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1043 "LegalCopyright" "Jesse AI"
+
+!define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\JesseAI.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Jesse AI openen"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Dutch"
+
+Function .onInit
+  ${IfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "Jesse AI vereist Windows 10 of Windows 11."
+    Abort
+  ${EndIf}
+  ${IfNot} ${RunningX64}
+    MessageBox MB_OK|MB_ICONSTOP "Dit installatiebestand vereist 64-bits Windows."
+    Abort
+  ${EndIf}
+  SetRegView 64
+  Call RequireClosedApp
+FunctionEnd
+
+Function RequireClosedApp
+  FindWindow $0 "" "Jesse AI"
+  IntCmp $0 0 done
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI en start dit installatiebestand opnieuw."
+  Abort
+  done:
+FunctionEnd
+
+Function EnsureWebView
+  ClearErrors
+  ReadRegStr $0 HKCU "${WEBVIEW_KEY}" "pv"
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    Return
+  ${EndIf}
+  SetRegView 32
+  ClearErrors
+  ReadRegStr $0 HKLM "${WEBVIEW_KEY}" "pv"
+  SetRegView 64
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    Return
+  ${EndIf}
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${WEBVIEW}"
+  DetailPrint "Microsoft Edge WebView2 Runtime installeren..."
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $0
+  ${If} ${Errors}
+  ${OrIf} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "De installatie van Microsoft Edge WebView2 is mislukt. Controleer je internetverbinding en start de installatie opnieuw." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+FunctionEnd
+
+Section "Jesse AI"
+  SetShellVarContext current
+  Call EnsureWebView
+  SetOutPath "$INSTDIR"
+  File /r "${PAYLOAD}/*"
+  WriteUninstaller "$INSTDIR\Verwijder Jesse AI.exe"
+  CreateShortCut "$SMPROGRAMS\Jesse AI.lnk" "$INSTDIR\JesseAI.exe"
+  CreateShortCut "$DESKTOP\Jesse AI.lnk" "$INSTDIR\JesseAI.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Jesse AI"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Jesse AI"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\JesseAI.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Verwijder Jesse AI.exe$\"'
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+SectionEnd
+
+Function un.onInit
+  SetRegView 64
+  FindWindow $0 "" "Jesse AI"
+  IntCmp $0 0 done
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI en probeer het opnieuw."
+  Abort
+  done:
+FunctionEnd
+
+Section "Uninstall"
+  SetShellVarContext current
+  Delete "$SMPROGRAMS\Jesse AI.lnk"
+  Delete "$DESKTOP\Jesse AI.lnk"
+  Delete "$INSTDIR\JesseAI.exe"
+  Delete "$INSTDIR\Verwijder Jesse AI.exe"
+  RMDir /r "$INSTDIR\runtime"
+  RMDir /r "$INSTDIR\jesse"
+  RMDir /r "$INSTDIR\licences"
+  RMDir "$INSTDIR"
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+SectionEnd

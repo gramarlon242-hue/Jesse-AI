@@ -1,6 +1,6 @@
 # Architectuur
 
-De eerste versie gebruikt een Python-process op loopback, SQLite en een browserinterface zonder externe webassets of JavaScript-buildstap. Het Windows-startscript opent Edge in appmodus. Tauri blijft een optie voor een toekomstig pakket met een native overlay en systeemvakintegratie. Een backendproces kan dan dezelfde modellen, opslag en taakinterfaces aansturen. [Tauri-architectuur](https://v2.tauri.app/concept/architecture/)
+Jesse gebruikt een Python-proces op loopback, SQLite en een interface zonder externe webassets of JavaScript-buildstap. De Windows-app toont die interface in een eigen WebView2-venster. De Go-launcher start de meegeleverde Python-runtime en koppelt het backendproces aan een Windows-jobobject voor het opruimen bij afsluiten. NSIS bouwt het installatiebestand en registreert de snelkoppelingen en verwijderoptie. [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/)
 
 ```mermaid
 flowchart LR

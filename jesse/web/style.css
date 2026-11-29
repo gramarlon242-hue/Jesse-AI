@@ -85,6 +85,8 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 49px); font-weight: 620; line-height
 .primary:hover { filter: brightness(.92); }
 .composer .primary { margin-left: auto; }
 #model-hint, .attachment { display: block; padding: 6px 5px 0; font-size: 11px; color: var(--dim); }
+.model-line { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-top: 4px; }
+.model-line #model-hint { padding-top: 0; }
 .message { display: grid; grid-template-columns: 28px 1fr; gap: 9px; margin: 0 0 20px; max-width: 100%; }
 .message-mark { display: grid; place-items: center; height: 27px; border-radius: 7px; background: var(--accent-subtle); color: var(--accent); }
 .message.user .message-mark { background: var(--surface); color: var(--muted); }

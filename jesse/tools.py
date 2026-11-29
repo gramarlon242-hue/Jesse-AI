@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlencode
 
-from .providers import COMFY, read_json, request
+from .providers import COMFY, NO_CONSOLE, read_json, request
 
 
 TOOLS = {
@@ -136,7 +136,8 @@ def voiceover(text, target, check):
             command = [ffmpeg, "-nostdin", "-y", "-loglevel", "error", "-f", "lavfi",
                        "-i", f"flite=textfile={source.name}:voice=slt", target.name]
         with subprocess.Popen(command, cwd=target.parent, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=NO_CONSOLE) as process:
             try:
                 deadline = time.monotonic() + 120
                 while process.poll() is None:

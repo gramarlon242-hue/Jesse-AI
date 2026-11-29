@@ -4,11 +4,15 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download de broncode als ZIP vanaf GitHub en pak het archief uit.
-2. Dubbelklik op **Installeren.cmd**. Windows Package Manager installeert zo nodig Python 3.12 en Ollama. De installer toont de geschatte modeldownload en controleert vrije schijfruimte.
-3. Open **Jesse AI** via de snelkoppeling op het bureaublad. Microsoft Edge opent de interface in een appvenster. Op systemen zonder Edge wordt de standaardbrowser gebruikt.
+1. Download [JesseAI-Setup-x64.exe](https://github.com/gramarlon242-hue/Jesse-AI/releases/latest/download/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
+3. Open **Jesse AI**. In het eigen appvenster staat **Lokaal AI-model instellen** als er nog geen model beschikbaar is. De knop installeert zo nodig Ollama via Windows Package Manager en downloadt een passend model.
 
-De eerste installatie gebruikt internet. Voor chat met een geïnstalleerd lokaal model is daarna geen account, cloud-API of abonnement nodig. Gebruik `Installeren.cmd -LichtModel` voor het kleinere taalmodel of `Installeren.cmd -ZonderModel` als je de download wilt overslaan. De Windows-installatie is voorbereid, maar nog niet uitgevoerd op Windows.
+De desktopinstaller bevat Python. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Voor de eerste installatie van WebView2, Ollama en het taalmodel is internet nodig. Voor lokaal chatten heb je daarna geen account, cloud-API of abonnement nodig.
+
+De Windows-installer is onondertekend. De release bevat ook een SHA-256-bestand. Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+
+Wie de broncode rechtstreeks wil draaien kan `Installeren.cmd` blijven gebruiken. Sluit die versie voordat je de desktopapp opent. Als de oude Python-server nog actief is, eindigt die sessie bij het afmelden of herstarten van Windows.
 
 ### Afbeeldingen inschakelen
 
@@ -36,6 +40,10 @@ python -m jesse
 python -m jesse --llama-port 18081 --no-open
 ```
 
-De werkruimte luistert op `http://127.0.0.1:8765`. Op Windows staan gegevens standaard in `%LOCALAPPDATA%\JesseAI\data`. Op Linux staan ze in `~/.local/share/jesse-ai`. Met `--data` wijzig je de gegevensmap.
+De broncode gebruikt standaard `http://127.0.0.1:8765`. De desktopapp gebruikt `http://127.0.0.1:8766` voor de eigen interface en stopt de backend bij het sluiten van het venster. Op Windows staan gegevens standaard in `%LOCALAPPDATA%\JesseAI\data`. Op Linux staan ze in `~/.local/share/jesse-ai`. Met `--data` wijzig je de gegevensmap.
+
+## Windows-installer bouwen
+
+Bouw met Python, Go en NSIS via `python windows/build.py --output dist`. Het bouwscript gebruikt de gepinde Go-modules, CPython en WebView2-bootstrapper en maakt een apart SHA-256-bestand.
 
 Zie [voortgang](PROGRESS.md), [architectuur](ARCHITECTURE.md), [ontwikkeling](DEVELOPMENT_PLAN.md), [taken](TASKS.md), [beveiliging](SECURITY.md), [testresultaten](TEST_RESULTS.md) en [wijzigingen](CHANGELOG.md).

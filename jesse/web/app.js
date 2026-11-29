@@ -19,6 +19,7 @@ const descriptions = {
 const state = {
   view: "chat", conversation: crypto.randomUUID().replaceAll("-", ""), history: [],
   session: null, watch: null, notesEditing: null, attachment: null, loading: false, liveSignature: null,
+  modelCount: 0, setup: null,
 };
 const artifactUrls = new Map();
 
@@ -105,8 +106,8 @@ function makeToolViews(tools) {
 
 async function refreshModels() {
   const data = await api("/api/models");
-  $("#model-hint").textContent = data.models.length ? "Modelselectie · " + data.models.length + " lokaal beschikbaar"
-    : "Geen model bereikbaar · bekijk Modellen";
+  state.modelCount = data.models.length;
+  renderSetup();
   const target = $("#models");
   const h = data.hardware;
   const gb = (bytes) => bytes == null ? "onbekend" : (bytes / 1024 ** 3).toFixed(1) + " GiB";
@@ -122,10 +123,39 @@ async function refreshModels() {
     return row;
   });
   target.replaceChildren(system, ...(models.length ? models : [
-    element("div", "Start Ollama of installeer een lokaal model via Installeren.ps1.", "row"),
+    element("div", state.setup ? "Open Chat om een lokaal AI-model in te stellen."
+      : "Start Ollama met een geïnstalleerd lokaal model.", "row"),
   ]), element("div", data.checkpoints.length
     ? "ComfyUI checkpoints · " + data.checkpoints.join(", ")
     : "Geen lokaal ComfyUI-checkpoint gevonden. Raadpleeg de README voor installatie.", "row"));
+}
+
+function renderSetup() {
+  const setup = state.setup;
+  const busy = setup && ["starting", "installing"].includes(setup.state);
+  const button = $("#setup-model");
+  button.hidden = !setup || !!state.modelCount || setup.state === "done";
+  button.disabled = Boolean(busy);
+  const hint = $("#model-hint");
+  if (busy || setup?.state === "failed") {
+    hint.textContent = setup.detail;
+  } else if (state.modelCount) {
+    hint.textContent = "Modelselectie · " + state.modelCount + " lokaal beschikbaar";
+  } else if (setup) {
+    hint.textContent = setup.state === "done" ? setup.detail : "Eerste gebruik · download van " + setup.size;
+  } else {
+    hint.textContent = "Geen model bereikbaar · bekijk Modellen";
+  }
+}
+
+async function trackSetup() {
+  do {
+    state.setup = await api("/api/desktop-setup");
+    renderSetup();
+    if (!["starting", "installing"].includes(state.setup.state)) break;
+    await wait(1000);
+  } while (true);
+  await refreshModels();
 }
 
 function scrollChat() {
@@ -511,13 +541,15 @@ async function boot() {
   $("#follow").checked = localStorage.getItem("jesse-follow") !== "off";
   const session = await api("/api/session");
   state.session = session;
+  state.setup = session.desktop_setup;
   makeToolViews(session.tools);
   renderSession();
   renderMessages();
   renderLive();
   const latest = session.tasks.find((task) => active.has(task.state));
   if (latest) await switchChat(latest.conversation, latest.id);
-  void refreshModels().catch(showError);
+  if (state.setup) void trackSetup().catch(showError);
+  else void refreshModels().catch(showError);
 }
 
 document.querySelectorAll(".nav[data-view]").forEach((node) => {
@@ -542,6 +574,14 @@ $("#chat-form").addEventListener("drop", (event) => {
 $("#attachment").addEventListener("change", (event) => void attach(event.target.files[0]).catch(showError));
 $("#emergency").addEventListener("click", () => void control(null, "stop").catch(showError));
 $("#reload-models").addEventListener("click", () => void refreshModels().catch(showError));
+$("#setup-model").addEventListener("click", () => {
+  const setup = $("#setup-model");
+  setup.disabled = true;
+  void api("/api/desktop-setup", "POST", {}).then(trackSetup).catch((error) => {
+    setup.disabled = false;
+    showError(error);
+  });
+});
 $("#mode").addEventListener("change", (event) => localStorage.setItem("jesse-mode", event.target.value));
 $("#follow").addEventListener("change", (event) => {
   localStorage.setItem("jesse-follow", event.target.checked ? "on" : "off");

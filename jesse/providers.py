@@ -17,6 +17,7 @@ class NoRedirect(HTTPRedirectHandler):
 HTTP = build_opener(ProxyHandler({}), NoRedirect())
 OLLAMA = "http://127.0.0.1:11434"
 COMFY = "http://127.0.0.1:8188"
+NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def request(base, path, data=None, timeout=10):
@@ -42,7 +43,8 @@ def hardware(root):
             "@{ram=$pc.TotalPhysicalMemory;gpus=$gpu;cpu=$cpu}|ConvertTo-Json -Compress"
         )
         try:
-            output = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", script], timeout=5)
+            output = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", script],
+                                             timeout=5, creationflags=NO_CONSOLE)
             details = json.loads(output)
             memory, gpus, cpu = details["ram"], details["gpus"], details["cpu"] or cpu
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -65,7 +67,7 @@ def hardware(root):
     try:
         output = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-            text=True, timeout=4, stderr=subprocess.DEVNULL,
+            text=True, timeout=4, stderr=subprocess.DEVNULL, creationflags=NO_CONSOLE,
         )
         for line in output.splitlines():
             name, size = line.rsplit(",", 1)

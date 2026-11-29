@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .desktop_setup import DesktopSetup
 from .engine import Engine
 from .providers import Models, hardware
 from .store import Store, now
@@ -30,7 +31,7 @@ ARTIFACT = re.compile(r"[0-9a-f]{32}\.(html|png|wav)")
 class App(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, data, llama_port):
+    def __init__(self, port, data, llama_port, desktop=False):
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.host = self.origin.removeprefix("http://")
@@ -42,6 +43,7 @@ class App(ThreadingHTTPServer):
         self.hardware = hardware(data)
         self.models = Models(llama_port, self.hardware)
         self.engine = Engine(self.store, self.models, self.folder)
+        self.setup = DesktopSetup(self.hardware) if desktop and os.name == "nt" else None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -120,10 +122,13 @@ class Handler(BaseHTTPRequestHandler):
                 "files": store.query("SELECT prompt,artifact FROM tasks WHERE artifact IS NOT NULL ORDER BY rowid DESC"),
                 "notes": store.query("SELECT * FROM notes ORDER BY updated DESC, id DESC"),
                 "tools": TOOLS,
+                "desktop_setup": self.server.setup.status() if self.server.setup else None,
             }
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
                     "checkpoints": checkpoints()}
+        elif path == "/api/desktop-setup" and self.server.setup:
+            data = self.server.setup.status()
         elif path == "/api/history":
             conversation = key(query["id"][0])
             data = store.query("SELECT role,text,artifact FROM messages WHERE conversation=? ORDER BY id", conversation)
@@ -184,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
             if action not in ("pause", "resume", "stop") or (task is None and action != "stop"):
                 raise ValueError("Ongeldige taakactie.")
             engine.control(key(task) if task is not None else None, action)
+        elif path == "/api/desktop-setup" and self.server.setup:
+            self.server.setup.install()
         elif path == "/api/notes":
             note_id, text = body.get("id"), clean(body.get("text"), 2000)
             if note_id is None:
@@ -263,12 +270,13 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--llama-port", type=int, help="Optionele lokale llama.cpp-server")
     parser.add_argument("--no-open", action="store_true")
+    parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.llama_port is not None and not 1 <= args.llama_port <= 65535:
         parser.error("--llama-port moet tussen 1 en 65535 liggen.")
     logging.basicConfig(level=logging.INFO)
     try:
-        with lock_directory(args.data), App(args.port, args.data, args.llama_port) as app:
+        with lock_directory(args.data), App(args.port, args.data, args.llama_port, args.desktop) as app:
             print(app.origin, flush=True)
             if not args.no_open:
                 threading.Thread(target=webbrowser.open, args=(app.origin,), daemon=True).start()

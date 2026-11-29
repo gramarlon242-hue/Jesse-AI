@@ -149,7 +149,7 @@ class Engine:
                 if not candidates:
                     raise RuntimeError(
                         "Er is geen lokaal beeldmodel beschikbaar." if vision else
-                        "Er is geen lokaal taalmodel bereikbaar. Start Ollama en download een model via Installeren.ps1."
+                        "Er is geen lokaal taalmodel bereikbaar. Stel een lokaal model in of start Ollama."
                     )
                 terms = {word for word in re.findall(r"\w+", prompt.lower()) if len(word) >= 4}
                 notes = self.store.query("SELECT text FROM notes ORDER BY updated DESC LIMIT 100")

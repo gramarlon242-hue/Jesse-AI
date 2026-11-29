@@ -1,5 +1,13 @@
 # Testresultaten
 
+## Windows-desktopinstaller 0.2.0
+
+De x64-installer is gebouwd met Go en NSIS. Onder Wine zijn installatie, de Startmenu- en bureaubladsnelkoppelingen, de verwijderregistratie en de meegeleverde Windows-Python gecontroleerd. De Windows-launchertest startte de lokale webapp via de meegeleverde runtime en bevestigde dat hij de backend kon stoppen. De verwijdertest behield de SQLite-gegevens.
+
+Het echte WebView2-venster en WinGet zijn nog niet op Windows uitgevoerd. Wine gebruikte een testregistratie voor de aanwezigheid van WebView2. In Chromium is de eerste-gebruikinterface apart getest met nagebootste installatie- en downloadstatussen. Zes regressietests van de bestaande lokale app slaagden opnieuw op Linux.
+
+## Lokale AI-workflows
+
 De integratiesuite start Jesse met tijdelijke SQLite-opslag, gebruikt een echte lokale qwen2.5 0.5B Q4_K_M via llama.cpp en bestuurt de interface via Chromium. FFmpeg met libflite rendert echte WAV-audio. Voor de optionele beeldtest wordt een draaiende ComfyUI met SD 1.5 gebruikt.
 
 Uitgevoerd op Linux x86-64, Python 3.12 en Chromium. Zeven integratietests slaagden voor streaming chat, zichtbare cursor en documentdownload, WAV-download, bewaren en verwijderen van notities, weigeren van verzoeken van vreemde origins, centrale stop en beeldgeneratie vanaf de chat. De chatopdracht opende de afbeeldingentab, vulde de prompt in, startte ComfyUI en bracht een echte PNG van 512×512 terug naar de chat. De eerste CPU-generatie duurde ongeveer twee minuten. Deze test controleert de technische workflow en bestandsafmetingen. De kwaliteit van het beeld hangt af van de prompt en het model.
