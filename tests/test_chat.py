@@ -85,7 +85,7 @@ class ContextAndArithmetic(unittest.TestCase):
             app.models.managed = setup
             app.models.candidates = Mock(return_value=[{"name": "Testmodel"}])
             app.models.stream = Mock(return_value=iter(["Hallo!"]))
-            task = app.engine.submit("c" * 32, "Hoi Jesse", None, "auto", None)
+            task = app.engine.submit("c" * 32, "Waarom is de lucht blauw?", None, "auto", None)
             for _ in range(100):
                 row = app.store.query("SELECT state FROM tasks WHERE id=?", task)[0]
                 if row["state"] in ("failed", "done"):

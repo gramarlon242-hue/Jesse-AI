@@ -186,6 +186,7 @@ class Models:
                 payload["response_format"] = {"type": "json_object"}
             elif model["source"] == "Jesse lokaal":
                 payload["repeat_penalty"] = 1.12
+                payload["cache_prompt"] = True
             if model["name"].startswith("Qwen3.5-"):
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
             if model["vision"]:

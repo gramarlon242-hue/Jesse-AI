@@ -91,6 +91,7 @@ function setupWindowBar() {
     const label = maximized ? "Vorig formaat" : "Maximaliseren";
     maximize.textContent = maximized ? "❐" : "□";
     maximize.title = label;
+    maximize.dataset.maximized = String(maximized);
     maximize.setAttribute("aria-label", label);
   }
   bar.querySelectorAll("[data-window-action]").forEach((control) => {
@@ -99,7 +100,7 @@ function setupWindowBar() {
   $("#window-drag").addEventListener("pointerdown", (event) => {
     if (event.button === 0 && event.pointerType === "mouse") {
       event.preventDefault();
-      void action("drag").catch(showError);
+      void action(event.clientY < 4 && maximize.dataset.maximized !== "true" ? "resize-top" : "drag").catch(showError);
     }
   });
   let resizeTimer;
@@ -289,6 +290,14 @@ function artifact(name) {
   return wrap;
 }
 
+function formatAnswer(node, text) {
+  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
+  node.replaceChildren(...parts.map((part, index) => {
+    if (index % 2 === 0) return document.createTextNode(part);
+    return part.startsWith("**") ? element("strong", part.slice(2, -2)) : element("code", part.slice(1, -1));
+  }));
+}
+
 function message(row) {
   const block = element("article", undefined, "message " + row.role);
   const mark = element("div", row.role === "user" ? "•" : "✳", "message-mark");
@@ -296,6 +305,7 @@ function message(row) {
   const inner = element("div");
   inner.append(element("strong", row.role === "user" ? "Jij" : "Jesse"),
     element("p", row.text, "content"));
+  if (row.role === "assistant") formatAnswer(inner.querySelector(".content"), row.text || "");
   if (row.artifact) inner.append(artifact(row.artifact));
   block.append(mark, inner);
   return block;

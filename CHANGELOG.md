@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.7.4
+
+- Chat begrijpt onder meer ‘open Roblox op Google’, ‘nee Roblox openen op Google’ en ‘jij doet het voor mij’. Bij een indirecte opdracht kan het lokale model een bestaande open- of zoekactie selecteren.
+- Tijd, datum, eenvoudige begroetingen en enkele vragen over de pc krijgen rechtstreeks antwoord.
+- Chat kan lokale mappen bekijken, gangbare documenten openen, vensters tonen en benoemde knoppen bedienen. Afsluiten van de pc en verplaatsen naar de Prullenbak vragen bevestiging.
+- De titelbalk begint bij de bovenrand. Gebruikersberichten zijn visueel onderscheiden en vetgedrukte tekst en inline code worden opgemaakt.
+
 ## 0.7.3
 
 - Grote model-, media- en appdownloads via Jesse gebruiken kleinere delen en maximaal twaalf gelijktijdige bereikverzoeken. Downloads uit oudere versies kunnen worden hervat.

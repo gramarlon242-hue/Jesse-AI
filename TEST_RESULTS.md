@@ -2,6 +2,10 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.7.4 werkte de installer onder Wine bij vanaf 0.7.3. De drie Roblox-opdrachten uit de schermafbeelding leverden drie aanroepen van dezelfde Chrome-URL op, getest met een nagebootste browseraanroep. Twintig eenvoudige opdrachten in de lokale backend hadden op de testmachine een mediane verwerkingstijd van 9,7 ms, exclusief browserstart en frontend. Het echte lokale Qwen3.5-4B-model selecteerde GitHub bij een indirect geformuleerd verzoek en beantwoordde een vervolgvraag met de naam uit de eerdere beurt. Het model maakte nog een Nederlandse grammaticafout.
+
+De venstertest mat nul pixels tussen de bovenrand en het clientgebied van het herstelde venster. Minimaliseren, maximaliseren en herstellen werkten in Wine. Chromium controleerde de chat bij 720 en 1200 pixels breedte. Alle 31 Python-tests slaagden. De geïnstalleerde Windows-backend doorliep zes regressietests. De afsluitopdracht en het verwijderen na bevestiging zijn gesimuleerd. De aparte proef met een wegwerpbestand stuitte in Wine op E_NOTIMPL bij IFileOperation.SetOperationFlags. Daadwerkelijk afsluiten en verplaatsen naar de Windows-Prullenbak op fysieke hardware zijn nog open.
+
 Voor 0.7.3 werd de beeldadapter van 115.923.616 bytes viermaal opgehaald via de modelserver. De volgorde was oud, nieuw, nieuw, oud. De tijden inclusief SHA-256-controle waren 4,17 s, 2,76 s, 2,59 s en 3,99 s. Dit meet de verbinding van de testomgeving. De installer werkte 0.7.2 in Wine bij naar 0.7.3. Alle 25 Python-tests slaagden op Linux, inclusief het delen van een gelijktijdige download, hervatten van oude segmenten en een chatbericht tijdens de modeldownload.
 
 Voor 0.7.2 blokkeerde de verpakte 0.7.1-launcher in Wine wanneer het oude Windows-signaal nog openstond. De verpakte 0.7.2-launcher startte onder dezelfde omstandigheden de werkruimte. De installer werkte 0.7.1 bij met behoud van lokale gegevens en startte de nieuwe launcher automatisch. Windows-tests bevestigden opnieuw openen tijdens afsluiten, reactiveren vanuit het systeemvak en de backend opnieuw starten na afsluiten. Tweeëntwintig Python-tests slaagden.

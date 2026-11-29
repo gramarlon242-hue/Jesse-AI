@@ -1,3 +1,4 @@
+from datetime import datetime
 import json
 import logging
 import re
@@ -71,7 +72,9 @@ def explicit_tool(prompt):
 
 def canned_answer(text):
     text = text.strip().casefold()
-    return bool(GENERIC_REFUSAL.fullmatch(text) or all(
+    return bool(GENERIC_REFUSAL.fullmatch(text) or re.search(
+        r"ik kan als ai niet direct (?:bestanden|games|programma)|ik heb geen toegang tot (?:jouw|je) (?:lokale )?computer", text
+    ) or all(
         example in text for example in ("open kladblok", "open downloads", "maak een screenshot")
     ))
 
@@ -99,6 +102,61 @@ def clarify_followup(store, conversation, prompt):
         r"^(?:hallo|hoi|hey|goeiedag|goedendag|hi|hello)[!. ,]+(?:hoe kan ik|waar kan ik|how can i|$)", previous, re.I,
     ):
         return "Waar wil je meer over weten?"
+    return None
+
+
+def indirect_desktop_request(prompt):
+    return (re.match(r"^(?:(?:kan|kun|wil|zou) (?:je|jij)|ik wil dat je|breng me|start voor mij)\b", prompt, re.I)
+            and re.search(r"\b(?:starten|opstarten|openen|opzoeken|brengen|navigeren|opent|start)\b", prompt, re.I)
+            and not re.search(r"\b(?:niet|geen|uitleg|hoe|waarom|voorbeeld|alsof)\b", prompt, re.I))
+
+
+def planned_desktop_action(prompt, raw):
+    try:
+        fields = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(fields, dict):
+        return None
+    target = fields.get("target")
+    if not isinstance(target, str) or not target.strip() or target.casefold() not in prompt.casefold():
+        return None
+    if fields.get("action") == "search" and re.search(r"\b(?:zoek|zoeken|opzoeken|google[n]?)\b", prompt, re.I):
+        return google_search(target)
+    if fields.get("action") == "open":
+        action = parse_command("open " + target)
+        if action and action[0] in ("website", "program", "shortcut", "folder", "app"):
+            return action
+    return None
+
+
+def quick_answer(prompt, hardware):
+    phrase = prompt.casefold().strip().rstrip(".?!").strip()
+    if re.fullmatch(r"(?:hallo|hoi|hey|goedemorgen|goedemiddag|goedenavond)(?: jesse)?", phrase):
+        return "Hoi! Waar kan ik je mee helpen?"
+    if phrase in ("welke processor heb ik", "welke cpu heb ik", "welke processor zit in mijn pc"):
+        return "Je processor is " + str(hardware["cpu"]) + "."
+    if phrase in ("hoeveel ram heb ik", "hoeveel werkgeheugen heb ik", "hoeveel geheugen heeft mijn pc"):
+        ram = hardware.get("ram_bytes")
+        return f"Je pc heeft {ram / 1024**3:.1f} GiB werkgeheugen.".replace(".", ",", 1) if ram else "Windows gaf de hoeveelheid werkgeheugen niet door."
+    if phrase in ("welke videokaart heb ik", "welke gpu heb ik"):
+        names = hardware.get("gpus")
+        return "Windows meldt " + ", ".join(names) + "." if names else "Ik kon de naam van je videokaart niet uitlezen."
+    if phrase in ("hoe laat is het", "hoe laat is het nu", "wat is de tijd"):
+        return f"Het is {datetime.now():%H:%M}."
+    if phrase in ("welke dag is het", "wat is de datum", "welke datum is het vandaag", "welke dag is het vandaag"):
+        now = datetime.now()
+        weekday = ("maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag")[now.weekday()]
+        return f"Het is {weekday}, {now:%d-%m-%Y}."
+    return None
+
+
+def repeat_open_action(store, conversation, task):
+    previous = store.query("SELECT prompt FROM tasks WHERE conversation=? AND id!=? ORDER BY rowid DESC LIMIT 1",
+                           conversation, task)
+    action = parse_command(previous[0]["prompt"]) if previous else None
+    if action and action[0] in ("website", "roblox_search", "roblox_game", "folder", "program", "app", "shortcut"):
+        return action
     return None
 
 
@@ -288,14 +346,33 @@ class Engine:
                 tool = "transcript"
             plain = not tool and not attachment and not scheduled
             reference = browser_reference(prompt) if self.computer and plain else None
+            repeat = self.computer and plain and re.fullmatch(
+                r"(?:jij doet (?:het|dat)(?: voor mij)?|doe (?:het|dat)(?: dan| voor mij)?|doe dan)[?!.]?", prompt.strip(), re.I)
             computer_action = None
             if self.computer and plain:
-                if reference:
+                if repeat:
+                    computer_action = repeat_open_action(self.store, conversation, task)
+                elif reference:
                     previous = recent_browser_destination(self.store, conversation)
                     if previous:
                         computer_action = google_search(previous[0]) if reference == "zoek" else ("website", *previous)
                 else:
                     computer_action = parse_command(prompt)
+                if ((not computer_action or computer_action[0] == "unknown_target") and
+                        indirect_desktop_request(prompt) and self.models.managed and self.models.managed.connection()):
+                    candidates = self.models.candidates(job["mode"])
+                    if candidates:
+                        try:
+                            proposal = self.infer(job, candidates, [
+                                {"role": "system", "content": 'Extract the explicit desktop request as JSON. '
+                                 'Use {"action":"open","target":"..."} for an app, folder or site, '
+                                 '{"action":"search","target":"..."} for a web search, or {} when unclear. '
+                                 'Copy the exact target words from the user. Never invent a URL.'},
+                                {"role": "user", "content": prompt},
+                            ], structured=True, publish=False)
+                            computer_action = planned_desktop_action(prompt, proposal) or computer_action
+                        except RuntimeError:
+                            pass
             calculation = conversation_calculation(self.store, conversation, prompt) if plain and not computer_action else None
             clarification = (clarify_followup(self.store, conversation, prompt)
                              if plain and not computer_action and not calculation else None)
@@ -313,13 +390,17 @@ class Engine:
                         raise RuntimeError(str(exc)) from exc
                     result = f"Ik heb {label} geopend."
                 else:
-                    result, artifact = perform(computer_action, self.folder / f"{task}.png")
+                    result, artifact = perform(computer_action, self.folder / f"{task}.png", check=check)
                 if destination := browser_destination(computer_action):
                     browser_label, address = destination
                     event("browser-context", {"label": browser_label, "url": address})
                 event("step", {"text": "Computeropdracht afgerond", "stage": 5})
+            elif repeat:
+                result = "Welke website of welk programma wil je dat ik open?"
             elif reference:
                 result = "Welke website of welk spel wil je in Google Chrome openen?"
+            elif plain and (quick := quick_answer(prompt, self.models.system)):
+                result = quick
             elif calculation:
                 result = calculation
             elif clarification:
@@ -426,7 +507,11 @@ class Engine:
                         )
                     if self.computer:
                         instruction += (
-                            " Als een Windows-opdracht niet duidelijk is, vraag welk doel de gebruiker bedoelt."
+                            " Je draait op de Windows-pc van de gebruiker. Jesse kan websites, programma’s en mappen openen,"
+                            " het scherm vastleggen, vensters bedienen, bestanden naar de Prullenbak verplaatsen en de pc afsluiten."
+                            " Alleen de ingebouwde acties voeren dat uit. Deze beurt is een tekstantwoord."
+                            " Als een opdracht onduidelijk is, vraag naar het ene ontbrekende detail, zoals de naam van het venster."
+                            " Bij een vervolgvraag gebruik je de laatstgenoemde app of taak. Begin met het concrete antwoord."
                         )
                     if matches:
                         history[-1]["content"] = (
@@ -519,7 +604,7 @@ class Engine:
             self.store.write("UPDATE tasks SET model=? WHERE id=?", model["name"], task)
             self.store.event(task, "model", {"name": model["name"]})
             parts, buffer = [], []
-            last_emit = time.monotonic()
+            last_emit = 0.0
             emitted = False
             try:
                 budget = 64 if structured else None

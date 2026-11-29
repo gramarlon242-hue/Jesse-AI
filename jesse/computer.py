@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from .apps import ALIASES, APPS
 from .chrome import open_chrome
+from .windows_actions import personal_path, system_action
 
 
 PROGRAMS = {
@@ -30,7 +31,10 @@ FOLDERS = {
     "documenten": ("Documenten", "shell:Personal"),
     "downloads": ("Downloads", "shell:Downloads"),
 }
-WEBSITES = {"roblox": ("Roblox", "https://www.roblox.com/")}
+WEBSITES = {
+    "roblox": ("Roblox", "https://www.roblox.com/"), "youtube": ("YouTube", "https://www.youtube.com/"),
+    "google": ("Google", "https://www.google.com/"), "github": ("GitHub", "https://github.com/"),
+}
 ROBLOX_GAMES = {"steal a creature": ("Steal a Creature", "107203649927250")}
 ROBLOX_SEARCH_TITLES = {"create a creature": "Create a Creature"}
 AUTOMATION_LOCK = threading.Lock()
@@ -81,6 +85,46 @@ def roblox_command(text):
 
 def parse_command(prompt):
     text = prompt.strip()
+    if re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
+        return None
+    if re.fullmatch(r"(?:wat (?:kun|kan) j(?:e|ij) (?:op|met) (?:mijn|deze) (?:pc|computer)|"
+                    r"(?:kan|kun) j(?:e|ij) (?:mijn|de) (?:pc|computer) (?:aanraken|besturen))[?!.]?", text, re.I):
+        return "help", "Computer", None
+    if re.fullmatch(r"(?:zet|schakel) (?:mijn |de |deze )?(?:pc|computer|laptop) (?:uit|af)|"
+                    r"sluit (?:mijn |de |deze )?(?:pc|computer|laptop) af|"
+                    r"(?:(?:kun|kan|wil) (?:jij|je) )?(?:mijn |de |deze )?(?:pc|computer|laptop) (?:afzetten|uitzetten|afsluiten)",
+                    text.rstrip(".!?"), re.I):
+        return "shutdown", "Computer afsluiten", None
+    delete = re.fullmatch(r"(?:verwijder|wis)\s+(?:(?:het |de )?(?:bestand|map)\s+)?(.+)", text, re.I)
+    if delete:
+        return "recycle", "Naar de Prullenbak", delete[1]
+    if re.fullmatch(r"(?:welke vensters (?:staan|zijn) open|toon (?:de )?open vensters)[?!.]?", text, re.I):
+        return "windows", "Open vensters", None
+    click = re.fullmatch(r'klik op ["“](.+?)["”] in (.+)', text, re.I)
+    if click:
+        return "control", click[1], click[2]
+    listing = re.fullmatch(r"(?:toon de inhoud van|wat staat er in) (?:de map )?(.+?)\??", text, re.I)
+    if listing:
+        return "list_files", "Map bekijken", listing[1]
+    search_first = re.fullmatch(r"zoek (?:op|in) google (?:naar )?(.+)", text, re.I)
+    if search_first:
+        return google_search(search_first[1])
+    search = re.fullmatch(r"zoek (.+?) (?:op|in|via) google(?: chrome)?[.?!]?", text, re.I)
+    if search:
+        return google_search(search[1])
+    text = re.sub(r"^(?:nee[, ]+|graag\s+)", "", text, flags=re.I)
+    browser_suffix = re.compile(r"\s+(?:op|via|in|met) (?:google(?: chrome)?|chrome)[.?!]?$", re.I)
+    browser = browser_suffix.search(text)
+    if browser:
+        text = text[:browser.start()].strip()
+    if re.search(r"\b(?:niet|geen)\b", text, re.I):
+        return None
+    reversed_open = re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(.+?)(?: voor mij)?\s+openen[?!.]?", text, re.I)
+    if reversed_open:
+        text = "open " + reversed_open[1]
+        if inner := browser_suffix.search(text):
+            browser = inner
+            text = text[:inner.start()]
     if re.fullmatch(r"(?:(?:heb|krijg) je toegang tot (?:mijn |deze )?(?:lokale )?computer"
                     r"|(?:kan|kun) je (?:mijn |deze )?(?:lokale )?(?:computer|pc) bedienen)[.!?]?", text, re.I):
         return "help", "Computer", None
@@ -98,6 +142,8 @@ def parse_command(prompt):
     if not target_text:
         return None
     target = target_text[1].strip()
+    if re.match(r'^["“]?[A-Za-z]:[\\/]', target):
+        return "open_path", "Bestand of map", target
     name = re.sub(r"^(?:mijn|de map|de) ", "", target.lower().rstrip(".!?"))
     if name in PROGRAMS:
         return "program", *PROGRAMS[name]
@@ -115,22 +161,83 @@ def parse_command(prompt):
                 return "website", url.hostname, target
         except ValueError:
             pass
+    if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[a-zA-Z]{2,24}(?:/[^\s<>\\\x00-\x1f]*)?", target):
+        return "website", target, "https://" + target
+    if browser and name and not re.search(r"[:/\\]", target):
+        return google_search(target)
+    if os.name == "nt" and re.fullmatch(r"[\w .&()+-]{1,100}", target):
+        for variable in ("APPDATA", "PROGRAMDATA"):
+            if base := os.getenv(variable):
+                menu = Path(base) / "Microsoft/Windows/Start Menu/Programs"
+                matches = [link for link in menu.rglob("*.lnk") if link.stem.casefold() == name]
+                if len(matches) == 1:
+                    return "shortcut", matches[0].stem, str(matches[0])
     if not re.search(r"[:/\\]", target):
         return "unknown_target", target, None
     return None
 
 
-def perform(action, target):
+def perform(action, target, *, check=lambda: None):
     kind, label, value = action
     if kind == "help":
         return ("Ik kan op deze Windows-pc ondersteunde programma’s, mappen en websites openen en je "
-                "hoofdscherm vastleggen. Probeer ‘Ga naar Roblox’, ‘Open Kladblok’ of ‘Maak een screenshot’.", None)
+                "hoofdscherm vastleggen. Ook kan ik vensters tonen, op een benoemde knop klikken, een bestand naar de Prullenbak verplaatsen en je pc afsluiten. Probeer ‘Ga naar Roblox’, ‘Open Kladblok’ of ‘Maak een screenshot’.", None)
+    if kind in ("open_path", "list_files"):
+        try:
+            path = personal_path(value)
+            if kind == "list_files":
+                if not path.is_dir():
+                    return f"{path.name} is een bestand. Welke map wil je bekijken?", None
+                from itertools import islice
+                entries = list(islice(path.iterdir(), 36))
+                names = [entry.name for entry in entries[:35]]
+                if len(entries) > 35:
+                    names.append("… (meer bestanden in deze map)")
+                return (str(path) + "\n" + "\n".join(names) if entries else f"{path} is leeg."), None
+            if not path.is_dir() and path.suffix.lower() not in (
+                ".txt", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".mp4", ".docx", ".xlsx", ".pptx"
+            ):
+                return "Deze bestandsextensie kan ik vanuit Chat niet openen.", None
+            os.startfile(str(path))
+            return f"Ik heb Windows gevraagd {path.name} te openen.", None
+        except (ValueError, OSError) as exc:
+            raise RuntimeError(str(exc)) from exc
+    if kind in ("shutdown", "recycle"):
+        try:
+            return system_action(kind, value, check), None
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(str(exc)) from exc
+    if kind in ("windows", "control"):
+        try:
+            rows = automate({"action": "windows"})["windows"]
+            if kind == "windows":
+                return ("Open vensters:\n" + "\n".join(row["title"] for row in rows)
+                        if rows else "Ik vind geen open gebruikersvensters."), None
+            windows = [r for r in rows if r["title"].casefold() == value.casefold()]
+            if len(windows) != 1:
+                return "Welk venster bedoel je? Vraag ‘toon open vensters’ voor de exacte titel.", None
+            hwnd = windows[0]["id"]
+            controls = automate({"action": "inspect", "window": hwnd})["controls"]
+            matches = [r for r in controls if r["click"] and r["label"].casefold() == label.casefold()]
+            if len(matches) != 1:
+                return f"Ik vind geen unieke zichtbare knop ‘{label}’ in {value}.", None
+            check()
+            result = automate({"action": "click", "window": hwnd, "element": matches[0]["id"],
+                               "label": matches[0]["label"], "cursor": True})
+            if result.get("done"):
+                return f"Ik heb op ‘{label}’ geklikt in {value}.", None
+            raise ValueError("Windows heeft de klik niet bevestigd.")
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
     if kind == "capture":
         capture_primary_screen(target)
         return "Ik heb een screenshot van je hoofdscherm gemaakt.", target.name
     if kind == "unknown_target":
         return f"Ik herken ‘{label}’ nog niet. Geef het webadres of zeg op welk platform het staat.", None
     try:
+        if kind == "shortcut":
+            os.startfile(value)
+            return f"Ik heb Windows gevraagd {label} te openen.", None
         if kind == "roblox_game":
             try:
                 os.startfile(f"roblox://placeId={value}")

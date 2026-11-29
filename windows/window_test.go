@@ -28,6 +28,13 @@ func TestNativeWindowControls(t *testing.T) {
 	if style&0x00C00000 != 0 || style&0x00040000 == 0 {
 		t.Fatalf("unexpected title and resize styles: 0x%X", style)
 	}
+	var outer windows.Rect
+	var origin point
+	user32.NewProc("GetWindowRect").Call(hwnd, uintptr(unsafe.Pointer(&outer)))
+	user32.NewProc("ClientToScreen").Call(hwnd, uintptr(unsafe.Pointer(&origin)))
+	if origin.Y != outer.Top {
+		t.Fatalf("unused top frame: %d px", origin.Y-outer.Top)
+	}
 	showWindow.Call(hwnd, 5)
 	if maximized, err := windowAction(hwnd, "toggle-maximize"); err != nil || !maximized {
 		t.Fatalf("maximize: %t, %v", maximized, err)

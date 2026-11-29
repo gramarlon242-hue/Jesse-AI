@@ -23,6 +23,30 @@ var (
 	isZoomed       = user32.NewProc("IsZoomed")
 )
 
+var (
+	controlsDLL = windows.NewLazySystemDLL("comctl32.dll")
+	setSubclass = controlsDLL.NewProc("SetWindowSubclass")
+	defSubclass = controlsDLL.NewProc("DefSubclassProc")
+	frameProc   = windows.NewCallback(frameMessage)
+)
+
+// Keep the native resize frame on the sides. Give WebView the top strip
+// that a restored WS_THICKFRAME window otherwise paints above its client.
+func frameMessage(hwnd, msg, wparam, lparam, id, data uintptr) uintptr {
+	if msg == 0x0083 && lparam != 0 { // WM_NCCALCSIZE, RECT is first for both forms
+		rect := (*windows.Rect)(unsafe.Pointer(lparam))
+		top := rect.Top
+		result, _, _ := defSubclass.Call(hwnd, msg, wparam, lparam)
+		zoomed, _, _ := isZoomed.Call(hwnd)
+		if zoomed == 0 {
+			rect.Top = top
+		}
+		return result
+	}
+	result, _, _ := defSubclass.Call(hwnd, msg, wparam, lparam)
+	return result
+}
+
 func removeNativeCaption(hwnd uintptr) bool {
 	// Keep the resize frame and system menu, while letting Jesse draw the title bar.
 	const styleIndex = ^uintptr(15) // GWL_STYLE = -16
@@ -35,6 +59,7 @@ func removeNativeCaption(hwnd uintptr) bool {
 	if previous == 0 {
 		return false
 	}
+	setSubclass.Call(hwnd, frameProc, 1, 0)
 	const frameChanged = 0x0027 // SWP_FRAMECHANGED | NOSIZE | NOMOVE | NOZORDER
 	setWindowPos.Call(hwnd, 0, 0, 0, 0, 0, frameChanged)
 	// Windows 11 can also suppress the system's one-pixel border. Older systems ignore it.
@@ -59,7 +84,7 @@ func windowAction(hwnd uintptr, action string) (bool, error) {
 		}
 	case "close":
 		postMessage.Call(hwnd, 0x0010, 0, 0) // WM_CLOSE
-	case "drag":
+	case "drag", "resize-top":
 		var cursor point
 		ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
 		if ok == 0 {
@@ -67,7 +92,11 @@ func windowAction(hwnd uintptr, action string) (bool, error) {
 		}
 		releaseCapture.Call()
 		position := uintptr(uint16(cursor.X)) | uintptr(uint16(cursor.Y))<<16
-		postMessage.Call(hwnd, 0x00A1, 2, position) // WM_NCLBUTTONDOWN, HTCAPTION
+		hit := uintptr(2) // HTCAPTION
+		if action == "resize-top" {
+			hit = 12 // HTTOP
+		}
+		postMessage.Call(hwnd, 0x00A1, hit, position)
 	case "state":
 	default:
 		return false, errors.New("onbekende vensteractie")
