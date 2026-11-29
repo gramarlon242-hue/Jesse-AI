@@ -33,8 +33,8 @@ def read_json(base, path, data=None, timeout=10):
 def hardware(root):
     memory = None
     gpus = []
-    cpu = platform.processor() or platform.machine()
     if os.name == "nt":
+        cpu = os.environ.get("PROCESSOR_IDENTIFIER") or os.environ.get("PROCESSOR_ARCHITECTURE") or "onbekend"
         script = (
             "$ErrorActionPreference='Stop'; "
             "$pc=Get-CimInstance Win32_ComputerSystem; "
@@ -47,9 +47,10 @@ def hardware(root):
                                              timeout=5, creationflags=NO_CONSOLE)
             details = json.loads(output)
             memory, gpus, cpu = details["ram"], details["gpus"], details["cpu"] or cpu
-        except (OSError, subprocess.SubprocessError, ValueError):
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             pass
     else:
+        cpu = platform.processor() or platform.machine()
         try:
             memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
             limit = Path("/sys/fs/cgroup/memory.max").read_text().strip()
@@ -77,7 +78,7 @@ def hardware(root):
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     return {
-        "os": platform.system(),
+        "os": "Windows" if os.name == "nt" else platform.system(),
         "cpu": cpu,
         "threads": os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count(),
         "ram_bytes": memory,

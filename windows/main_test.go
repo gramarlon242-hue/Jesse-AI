@@ -3,7 +3,9 @@
 package main
 
 import (
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +19,12 @@ func TestPackagedBackend(t *testing.T) {
 	if app == "" {
 		t.Skip("Set JESSE_TEST_WINDOWS_APP to the installed program directory.")
 	}
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	preferred, err := net.Listen("tcp4", "127.0.0.1:8766")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer preferred.Close()
 	log, err := os.Create(filepath.Join(t.TempDir(), "backend.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +40,16 @@ func TestPackagedBackend(t *testing.T) {
 			stop()
 		}
 	}()
+	if address == "http://127.0.0.1:8766" {
+		t.Fatal("Jesse did not fall back to a free loopback port")
+	}
+	if _, otherStop, err := startBackend(app, log); !errors.Is(err, errDataInUse) {
+		if otherStop != nil {
+			otherStop()
+		}
+		detail, _ := os.ReadFile(log.Name())
+		t.Fatalf("Expected a specific data lock error, got %v\n%s", err, detail)
+	}
 
 	client := &http.Client{Timeout: 3 * time.Second}
 	response, err := client.Get(address)

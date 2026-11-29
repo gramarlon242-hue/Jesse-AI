@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.2.1
+
+- Windows gebruikt een vrije lokale poort als de standaardpoort is bezet.
+- Een actieve oudere Jesse-sessie levert een aparte melding op als die de gegevensmap bezet houdt.
+- Betere opstartdiagnostiek en minder afhankelijkheid van Windows-hardwaredetectie en procesgroepen.
+
 ## 0.2.0
 
 - Windows x64-installer met eigen appvenster, meegeleverde Python-runtime en snelkoppelingen.

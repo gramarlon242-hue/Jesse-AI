@@ -20,7 +20,7 @@ WEBVIEW_URL = (
     "9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe"
 )
 WEBVIEW_SHA256 = "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4"
-RELEASE = "0.2.0"
+RELEASE = "0.2.1"
 MODULES = {
     "github.com/jchv/go-webview2": "go-webview2",
     "github.com/jchv/go-winloader": "go-winloader",

@@ -24,6 +24,8 @@ import (
 
 const appName = "Jesse AI"
 
+var errDataInUse = errors.New("Jesse data directory is already in use")
+
 var (
 	user32              = windows.NewLazySystemDLL("user32.dll")
 	messageBox          = user32.NewProc("MessageBoxW")
@@ -79,17 +81,6 @@ func main() {
 	defer file.Close()
 	log.SetOutput(file)
 
-	icon := webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true}
-	view := webview.NewWithOptions(webview.WebViewOptions{
-		DataPath: filepath.Join(root, "webview"), AutoFocus: true, WindowOptions: icon,
-	})
-	if view == nil {
-		message("Jesse AI kon het venster niet openen. Installeer Microsoft Edge WebView2 Runtime via de website van Microsoft.")
-		return
-	}
-	defer view.Destroy()
-	view.SetSize(680, 480, webview.HintMin)
-
 	executable, err := os.Executable()
 	if err != nil {
 		message("De installatiemap van Jesse AI kon niet worden gevonden.")
@@ -98,27 +89,40 @@ func main() {
 	url, stop, err := startBackend(filepath.Dir(executable), file)
 	if err != nil {
 		log.Print(err)
-		message("Jesse AI kon de lokale werkruimte niet starten. Zie %LOCALAPPDATA%\\JesseAI\\desktop.log.")
+		if errors.Is(err, errDataInUse) {
+			message("Een andere Jesse-sessie gebruikt je gegevens. Sluit die sessie of start Windows opnieuw op. Open daarna Jesse AI.")
+		} else {
+			message("Jesse AI kon de lokale werkruimte niet starten.\n\n" + err.Error() + "\n\nLogboek: " + file.Name())
+		}
 		return
 	}
 	defer stop()
+
+	view := webview.NewWithOptions(webview.WebViewOptions{
+		DataPath: filepath.Join(root, "webview"), AutoFocus: true,
+		WindowOptions: webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true},
+	})
+	if view == nil {
+		message("Jesse AI kon het venster niet openen. Installeer Microsoft Edge WebView2 Runtime via de website van Microsoft.")
+		return
+	}
+	defer view.Destroy()
+	view.SetSize(680, 480, webview.HintMin)
 	view.Navigate(url)
 	view.Run()
 }
 
 func startBackend(folder string, logFile *os.File) (string, func(), error) {
-	job, err := windows.CreateJobObject(nil, nil)
+	job, err := createBackendJob()
 	if err != nil {
-		return "", nil, fmt.Errorf("create job: %w", err)
+		fmt.Fprintln(logFile, "Windows-procesgroep niet beschikbaar:", err)
 	}
-	jobLimits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	jobLimits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&jobLimits)), uint32(unsafe.Sizeof(jobLimits))); err != nil {
-		windows.CloseHandle(job)
-		return "", nil, fmt.Errorf("configure job: %w", err)
+	closeJob := func() {
+		if job != 0 {
+			windows.CloseHandle(job)
+			job = 0
+		}
 	}
-
 	cmd := exec.Command(filepath.Join(folder, "runtime", "python.exe"),
 		"-m", "jesse", "--no-open", "--port", "8766", "--desktop")
 	cmd.Dir, cmd.Stderr = folder, logFile
@@ -126,28 +130,24 @@ func startBackend(folder string, logFile *os.File) (string, func(), error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		windows.CloseHandle(job)
-		return "", nil, err
+		closeJob()
+		return "", nil, fmt.Errorf("Kan het Python-opstartkanaal niet openen: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		windows.CloseHandle(job)
-		return "", nil, err
+		closeJob()
+		return "", nil, fmt.Errorf("Kan de meegeleverde Python-runtime niet starten: %w", err)
 	}
 
 	stop := func() {
-		windows.CloseHandle(job)
+		closeJob()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	}
-	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE,
-		false, uint32(cmd.Process.Pid))
-	if err == nil {
-		err = windows.AssignProcessToJobObject(job, process)
-		windows.CloseHandle(process)
-	}
-	if err != nil {
-		stop()
-		return "", nil, fmt.Errorf("assign backend to job: %w", err)
+	if job != 0 {
+		if err := assignBackendJob(job, cmd.Process.Pid); err != nil {
+			fmt.Fprintln(logFile, "Python kon niet aan de Windows-procesgroep worden toegevoegd:", err)
+			closeJob()
+		}
 	}
 
 	lines := make(chan string, 1)
@@ -160,12 +160,51 @@ func startBackend(folder string, logFile *os.File) (string, func(), error) {
 		address := strings.TrimPrefix(line, "http://")
 		host, port, err := net.SplitHostPort(address)
 		if err == nil && host == "127.0.0.1" && strings.HasPrefix(line, "http://") {
-			if number, err := strconv.Atoi(port); err == nil && number == 8766 {
+			if number, err := strconv.Atoi(port); err == nil && number > 0 && number <= 65535 {
 				return line, stop, nil
 			}
 		}
-	case <-time.After(25 * time.Second):
+		if line == "" {
+			err := cmd.Wait()
+			closeJob()
+			var exit *exec.ExitError
+			if errors.As(err, &exit) && exit.ExitCode() == 73 {
+				return "", nil, errDataInUse
+			}
+			if err != nil {
+				return "", nil, fmt.Errorf("Python stopte tijdens het opstarten: %w", err)
+			}
+			return "", nil, errors.New("Python stopte voordat Jesse klaar was")
+		}
+		stop()
+		return "", nil, errors.New("Python gaf een ongeldig lokaal adres terug")
+	case <-time.After(30 * time.Second):
+		stop()
+		return "", nil, errors.New("De lokale backend reageerde niet binnen 30 seconden")
 	}
-	stop()
-	return "", nil, errors.New("backend did not report a loopback address")
+}
+
+func createBackendJob() (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	jobLimits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	jobLimits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&jobLimits)), uint32(unsafe.Sizeof(jobLimits))); err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	return job, nil
+}
+
+func assignBackendJob(job windows.Handle, pid int) error {
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE,
+		false, uint32(pid))
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(process)
+	return windows.AssignProcessToJobObject(job, process)
 }

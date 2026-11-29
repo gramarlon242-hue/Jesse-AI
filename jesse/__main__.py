@@ -1,6 +1,7 @@
 import argparse
 import base64
 import binascii
+import errno
 import hmac
 import json
 import logging
@@ -28,11 +29,22 @@ WEB = Path(__file__).with_name("web")
 ARTIFACT = re.compile(r"[0-9a-f]{32}\.(html|png|wav)")
 
 
+class DataDirectoryInUse(OSError):
+    pass
+
+
 class App(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port, data, llama_port, desktop=False):
-        super().__init__(("127.0.0.1", port), Handler)
+        try:
+            super().__init__(("127.0.0.1", port), Handler)
+        except OSError as exc:
+            unavailable = exc.errno in (errno.EADDRINUSE, errno.EACCES, 10048, 10013)
+            if not desktop or not port or not unavailable:
+                raise
+            logging.warning("Desktoppoort %s is niet beschikbaar. Jesse kiest een vrije lokale poort.", port)
+            super().__init__(("127.0.0.1", 0), Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
         self.host = self.origin.removeprefix("http://")
         self.token = secrets.token_urlsafe(32)
@@ -258,7 +270,11 @@ def lock_directory(data):
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise OSError("Deze Jesse-gegevensmap is al in gebruik.") from exc
+            busy = exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)
+            windows_lock = os.name == "nt" and (exc.errno == 0 or getattr(exc, "winerror", None) == 33)
+            if busy or windows_lock:
+                raise DataDirectoryInUse("Deze Jesse-gegevensmap is al in gebruik.") from exc
+            raise
         yield
 
 
@@ -283,6 +299,9 @@ def main():
             app.serve_forever()
     except KeyboardInterrupt:
         pass
+    except DataDirectoryInUse as exc:
+        print(f"Jesse kon niet starten: {exc}", file=sys.stderr)
+        return 73
     except OSError as exc:
         print(f"Jesse kon niet starten: {exc}", file=sys.stderr)
         return 1

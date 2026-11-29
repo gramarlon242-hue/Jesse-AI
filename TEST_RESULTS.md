@@ -1,6 +1,8 @@
 # Testresultaten
 
-## Windows-desktopinstaller 0.2.0
+## Windows-desktopinstaller
+
+Voor versie 0.2.1 bevestigde de Windows-launchertest via Wine dat Jesse uitwijkt bij een bezette poort en een specifieke fout meldt als een andere sessie de gegevensmap bezet houdt.
 
 De x64-installer is gebouwd met Go en NSIS. Onder Wine zijn installatie, de Startmenu- en bureaubladsnelkoppelingen, de verwijderregistratie en de meegeleverde Windows-Python gecontroleerd. De Windows-launchertest startte de lokale webapp via de meegeleverde runtime en bevestigde dat hij de backend kon stoppen. De verwijdertest behield de SQLite-gegevens.
 
