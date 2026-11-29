@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="jesse-token" content="__LOCAL_TOKEN__">
+  <title>Jesse AI</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="rail">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><div>Jesse AI<small>Persoonlijke werkruimte</small></div></div>
+    <button type="button" class="new" id="new-chat"><span aria-hidden="true">＋</span> Nieuw gesprek</button>
+    <nav aria-label="Werkruimte">
+      <span class="nav-label">Werkruimte</span>
+      <button class="nav current" data-view="chat"><span aria-hidden="true">◫</span> Chat</button>
+      <button class="nav" data-view="activity"><span aria-hidden="true">◴</span> Live Activity</button>
+      <button class="nav" data-view="files"><span aria-hidden="true">▤</span> Bestanden</button>
+      <span class="nav-label">Creatief</span>
+      <button class="nav" data-view="images"><span aria-hidden="true">▧</span> Afbeeldingen</button>
+      <button class="nav" data-view="audio"><span aria-hidden="true">♩</span> Audio</button>
+      <button class="nav" data-view="documents"><span aria-hidden="true">▱</span> Documenten</button>
+      <span class="nav-label">Systeem</span>
+      <button class="nav" data-view="notes"><span aria-hidden="true">⌘</span> Geheugen</button>
+      <button class="nav" data-view="models"><span aria-hidden="true">◈</span> Modellen</button>
+    </nav>
+    <div class="rail-foot"><span class="status-dot"></span> Lokale werkruimte <button id="theme" type="button" class="icon-btn" aria-label="Wissel kleurthema" title="Wissel kleurthema">◐</button></div>
+  </aside>
+  <main>
+    <header class="top"><div><span class="top-section">Werkruimte</span><span class="top-divider">/</span><strong id="view-title">Chat</strong></div><button type="button" id="emergency" class="subtle danger">Alle taken stoppen</button></header>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section class="view chat-view" id="view-chat">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div class="composer">
+        <form id="chat-form">
+          <label class="sr-only" for="prompt">Jouw opdracht</label>
+          <textarea id="prompt" placeholder="Waar kan Jesse je mee helpen?" required maxlength="12000" rows="2"></textarea>
+          <div id="attachment-name" class="attachment" hidden></div>
+          <div class="composer-actions">
+            <label class="attach" for="attachment">＋ <span>Bijlage</span></label>
+            <input class="sr-only" type="file" id="attachment" accept=".txt,.png,.jpg,.jpeg,text/plain,image/png,image/jpeg">
+            <label for="mode" class="sr-only">Prestatiemodus</label>
+            <select id="mode"><option value="auto">Automatisch</option><option value="fast">Snel</option><option value="quality">Hoge kwaliteit</option></select>
+            <button id="send" class="primary" type="submit">Verstuur <span aria-hidden="true">↑</span></button>
+          </div>
+        </form>
+        <span id="model-hint">Lokale modellen worden gecontroleerd</span>
+      </div>
+    </section>
+    <section class="view page" id="view-activity" hidden>
+      <h1>Live Activity</h1><p class="lede">Volg de voortgang van je opdrachten en beheer actieve taken.</p>
+      <label class="switch"><input id="follow" type="checkbox" checked> Laat Jesse zichtbaar door de app navigeren</label>
+      <div id="all-tasks" class="list"></div>
+    </section>
+    <section class="view page" id="view-files" hidden>
+      <h1>Bestanden</h1><p class="lede">Bekijk en download de resultaten die Jesse lokaal heeft opgeslagen.</p>
+      <div id="files" class="list"></div>
+    </section>
+    <div id="tool-views"></div>
+    <section class="view page" id="view-notes" hidden>
+      <h1>Geheugen</h1><p class="lede">Voeg voorkeuren en projectnotities toe die Jesse kan gebruiken in gesprekken.</p>
+      <form id="note-form" class="panel stack">
+        <label for="note">Notitie</label><textarea id="note" rows="3" required maxlength="2000"></textarea>
+        <div class="button-row"><button type="submit" class="primary">Notitie opslaan</button><button type="button" id="note-cancel" class="subtle" hidden>Annuleren</button><button type="button" id="export" class="subtle">Alles exporteren</button></div>
+      </form>
+      <div id="notes" class="list"></div>
+    </section>
+    <section class="view page" id="view-models" hidden>
+      <h1>Modellen</h1><p class="lede">Beschikbare lokale engines en hardware.</p>
+      <button type="button" id="reload-models" class="subtle">Status vernieuwen</button>
+      <div id="models" class="list" aria-live="polite"></div>
+    </section>
+  </main>
+  <aside class="inspector">
+    <section>
+      <div class="inspector-head"><h2>Activiteit</h2><span class="lamp" aria-hidden="true"></span></div>
+      <div id="live" class="live" aria-live="polite"></div>
+    </section>
+    <section class="history">
+      <div class="inspector-head"><h2>Gesprekken</h2></div>
+      <div id="history"></div>
+    </section>
+  </aside>
+  <div id="ai-cursor" class="ai-cursor" hidden aria-hidden="true"><span>➤</span><b>Jesse</b></div>
+</body>
+</html>

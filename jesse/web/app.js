@@ -1,0 +1,559 @@
+"use strict";
+
+const $ = (selector) => document.querySelector(selector);
+const token = $('meta[name="jesse-token"]').content;
+const active = new Set(["queued", "running", "paused", "stopping"]);
+const states = {
+  queued: "In wachtrij", running: "Bezig", paused: "Gepauzeerd", stopping: "Stopt",
+  done: "Afgerond", failed: "Mislukt", stopped: "Gestopt", interrupted: "Onderbroken",
+};
+const labels = {
+  chat: "Chat", activity: "Live Activity", files: "Bestanden", images: "Afbeeldingen",
+  audio: "Audio", documents: "Documenten", notes: "Geheugen", models: "Modellen",
+};
+const descriptions = {
+  documents: "Maak een downloadbaar HTML-document dat je lokaal kunt openen.",
+  images: "Genereer een afbeelding met je lokale ComfyUI-installatie.",
+  audio: "Zet tekst om in een WAV-bestand met de lokale spraakengine.",
+};
+const state = {
+  view: "chat", conversation: crypto.randomUUID().replaceAll("-", ""), history: [],
+  session: null, watch: null, notesEditing: null, attachment: null, loading: false,
+};
+const artifactUrls = new Map();
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(text, onClick, className = "subtle") {
+  const node = element("button", text, className);
+  node.type = "button";
+  node.addEventListener("click", () => {
+    Promise.resolve().then(onClick).catch(showError);
+  });
+  return node;
+}
+
+async function api(path, method = "GET", body) {
+  const headers = {"X-Jesse-Token": token};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body)});
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    throw new Error(failure.error || "Jesse is tijdelijk onbereikbaar.");
+  }
+  return path.startsWith("/api/file/") ? response.blob() : response.json();
+}
+
+function showError(error) {
+  const target = $("#notice");
+  target.hidden = !error;
+  target.textContent = error ? error.message : "";
+}
+
+function showView(view, automatic = false) {
+  if (!automatic && state.watch) state.watch.yielded = view !== "chat";
+  state.view = view;
+  document.querySelectorAll(".view").forEach((section) => {
+    section.hidden = section.id !== "view-" + view;
+  });
+  document.querySelectorAll(".nav[data-view]").forEach((node) => {
+    const chosen = node.dataset.view === view;
+    node.classList.toggle("current", chosen);
+    if (chosen) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
+  });
+  $("#view-title").textContent = labels[view];
+  if (view === "models") void refreshModels().catch(showError);
+  if (view === "files") renderFiles();
+  if (view === "chat") scrollChat();
+}
+
+function makeToolViews(tools) {
+  for (const [name, tool] of Object.entries(tools)) {
+    const section = element("section", undefined, "view page tool-page");
+    section.id = "view-" + name;
+    section.hidden = true;
+    const form = element("form", undefined, "panel stack");
+    const label = element("label", tool.field);
+    label.htmlFor = "field-" + name;
+    const input = element("textarea");
+    input.id = label.htmlFor;
+    input.rows = name === "documents" ? 11 : 6;
+    input.required = true;
+    input.maxLength = 12000;
+    const actions = element("div", undefined, "button-row");
+    const submit = element("button", tool.button, "primary");
+    submit.type = "submit";
+    submit.id = "run-" + name;
+    actions.append(submit);
+    form.append(label, input, actions);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void submitTask(input.value, name).catch(showError);
+    });
+    const result = element("div", undefined, "list");
+    result.id = "result-" + name;
+    section.append(element("h1", tool.label), element("p", descriptions[name], "lede"), form, result);
+    $("#tool-views").append(section);
+  }
+}
+
+async function refreshModels() {
+  const data = await api("/api/models");
+  $("#model-hint").textContent = data.models.length ? "Modelselectie · " + data.models.length + " lokaal beschikbaar"
+    : "Geen model bereikbaar · bekijk Modellen";
+  const target = $("#models");
+  const h = data.hardware;
+  const gb = (bytes) => bytes == null ? "onbekend" : (bytes / 1024 ** 3).toFixed(1) + " GiB";
+  const system = element("div", undefined, "row");
+  system.append(element("strong", h.os + " · " + h.cpu),
+    element("p", h.threads + " threads · " + gb(h.ram_bytes) + " RAM · " + gb(h.free_bytes) + " vrije opslag", "muted"),
+    element("p", h.gpus.length ? h.gpus.join(", ") : "Geen GPU gevonden", "muted"));
+  for (const gpu of h.vram) system.append(element("p", gpu.name + " · " + gpu.vram_mib + " MiB VRAM", "muted"));
+  const models = data.models.map((model) => {
+    const row = element("div", undefined, "row");
+    row.append(element("strong", model.name), element("p",
+      model.source + (model.size ? " · " + gb(model.size) : "") + (model.vision ? " · beeldinvoer" : ""), "muted"));
+    return row;
+  });
+  target.replaceChildren(system, ...(models.length ? models : [
+    element("div", "Start Ollama of installeer een lokaal model via Installeren.ps1.", "row"),
+  ]), element("div", data.checkpoints.length
+    ? "ComfyUI checkpoints · " + data.checkpoints.join(", ")
+    : "Geen lokaal ComfyUI-checkpoint gevonden. Raadpleeg de README voor installatie.", "row"));
+}
+
+function scrollChat() {
+  const target = $("#messages");
+  target.scrollTop = target.scrollHeight;
+}
+
+function download(name, url) {
+  const link = element("a", "Download " + name.split(".").pop().toUpperCase());
+  link.href = url;
+  link.download = "jesse-" + name;
+  return link;
+}
+
+function artifact(name) {
+  const wrap = element("div", undefined, "artifact");
+  if (!artifactUrls.has(name)) {
+    artifactUrls.set(name, api("/api/file/" + name).then(URL.createObjectURL).catch((error) => {
+      artifactUrls.delete(name);
+      throw error;
+    }));
+  }
+  artifactUrls.get(name).then((url) => {
+    if (name.endsWith(".png")) {
+      const image = element("img");
+      image.alt = "Door Jesse gegenereerde afbeelding";
+      image.src = url;
+      wrap.append(image);
+    } else if (name.endsWith(".wav")) {
+      const audio = element("audio");
+      audio.controls = true;
+      audio.src = url;
+      wrap.append(audio);
+    }
+    wrap.append(download(name, url));
+  }).catch((error) => { wrap.textContent = error.message; });
+  return wrap;
+}
+
+function message(row) {
+  const block = element("article", undefined, "message " + row.role);
+  const mark = element("div", row.role === "user" ? "•" : "✳", "message-mark");
+  mark.setAttribute("aria-hidden", "true");
+  const inner = element("div");
+  inner.append(element("strong", row.role === "user" ? "Jij" : "Jesse"),
+    element("p", row.text, "content"));
+  if (row.artifact) inner.append(artifact(row.artifact));
+  block.append(mark, inner);
+  return block;
+}
+
+function renderMessages() {
+  const messages = $("#messages");
+  if (!state.history.length) {
+    const empty = element("div", undefined, "empty");
+    const emblem = element("span", "✳", "emblem");
+    emblem.setAttribute("aria-hidden", "true");
+    const suggestions = element("div", undefined, "suggestions");
+    for (const [title, prompt] of [
+      ["Schrijf een projectplan", "Maak een downloadbaar document met een projectplan voor mijn nieuwe website."],
+      ["Maak een afbeelding", "Maak een cinematische afbeelding van een futuristische stad bij schemering."],
+      ["Maak een voice-over", "Maak een voice-over met de tekst: Welkom bij Jesse AI."],
+    ]) {
+      suggestions.append(button(title, () => { $("#prompt").value = prompt; $("#prompt").focus(); }, ""));
+    }
+    empty.append(emblem, element("h1", "Waar wil je aan werken?"),
+      element("p", "Geef Jesse een opdracht of voeg een bestand toe om samen te bekijken.", "lede"), suggestions);
+    messages.replaceChildren(empty);
+    return;
+  }
+  messages.replaceChildren(...state.history.map(message));
+  if (state.watch?.text && !state.watch.complete) {
+    const partial = message({role: "assistant", text: state.watch.text});
+    partial.id = "partial";
+    messages.append(partial);
+  }
+  scrollChat();
+}
+
+function renderSession() {
+  const {conversations, tasks, notes} = state.session;
+  $("#history").replaceChildren(...conversations.map((item) => {
+    const row = element("div", undefined, "history-row");
+    row.append(button(item.title, () => switchChat(item.id),
+      item.id === state.conversation ? "nav current" : "nav"));
+    const remove = button("×", async () => {
+      if (!confirm("Dit gesprek en de bijbehorende bestanden verwijderen?")) return;
+      const messages = await api("/api/history?id=" + item.id);
+      await api("/api/conversations/" + item.id, "DELETE");
+      for (const {artifact: name} of messages) {
+        if (name && artifactUrls.has(name)) {
+          void artifactUrls.get(name).then(URL.revokeObjectURL).catch(() => {});
+          artifactUrls.delete(name);
+        }
+      }
+      if (item.id === state.conversation) await switchChat();
+      await refreshSession();
+    }, "icon-btn danger");
+    remove.setAttribute("aria-label", "Gesprek verwijderen: " + item.title);
+    row.append(remove);
+    return row;
+  }));
+  $("#all-tasks").replaceChildren(...(tasks.length ? tasks.map(taskCard) : [element("div", "Nog geen taken.", "row")]));
+  if (state.view === "files") renderFiles();
+  $("#notes").replaceChildren(...notes.map((note) => {
+    const row = element("div", undefined, "row");
+    const actions = element("div", undefined, "button-row");
+    actions.append(button("Bewerken", () => {
+      state.notesEditing = note.id;
+      $("#note").value = note.text;
+      $("#note-cancel").hidden = false;
+      $("#note").focus();
+    }), button("Verwijderen", async () => {
+      if (!confirm("Deze notitie uit het geheugen verwijderen?")) return;
+      await api("/api/notes/" + note.id, "DELETE");
+      if (state.notesEditing === note.id) clearNote();
+      await refreshSession();
+    }, "subtle danger"));
+    row.append(element("p", note.text, "content"), actions);
+    return row;
+  }));
+}
+
+function renderFiles() {
+  const files = state.session?.files || [];
+  $("#files").replaceChildren(...(files.length ? files.map((task) => {
+    const row = element("div", undefined, "row");
+    const open = button("Tonen", () => open.replaceWith(artifact(task.artifact)));
+    const actions = element("div", undefined, "button-row");
+    actions.append(open);
+    row.append(element("strong", task.prompt.slice(0, 100)), actions);
+    return row;
+  }) : [element("div", "Er zijn nog geen bestanden gemaakt.", "row")]));
+}
+
+function taskCard(task) {
+  const row = element("article", undefined, "row");
+  row.append(element("strong", task.prompt.slice(0, 120)),
+    element("p", states[task.state] + (task.detail ? " · " + task.detail : ""), "muted"));
+  const actions = element("div", undefined, "button-row");
+  actions.append(button("Volgen", () => switchChat(task.conversation, task.id)));
+  if (active.has(task.state)) actions.append(...controls(task));
+  row.append(actions);
+  return row;
+}
+
+function controls(task) {
+  if (task.state === "stopping") return [];
+  const paused = task.state === "paused";
+  return [button(paused ? "Hervatten" : "Pauzeren", () => control(task.id, paused ? "resume" : "pause")),
+    button("Stoppen", () => control(task.id, "stop"), "subtle danger")];
+}
+
+async function control(id, action) {
+  await api("/api/control", "POST", {id, action});
+  if (state.watch?.id === id) {
+    const data = await api("/api/activity?id=" + id);
+    renderLive(data.task);
+  }
+  await refreshSession();
+}
+
+function renderLive(task, steps = state.watch?.steps || [], stage = state.watch?.stage || 0) {
+  const live = $("#live");
+  if (!task) {
+    live.replaceChildren(element("p", "Er is geen opdracht actief."));
+    return;
+  }
+  live.replaceChildren(element("strong", states[task.state]));
+  if (task.detail) live.append(element("p", task.detail, "danger"));
+  if (task.model) live.append(element("p", "Model · " + task.model));
+  if (task.tool) live.append(element("p", "Tool · " + labels[task.tool]));
+  if (stage || task.state === "done") {
+    const progress = element("progress");
+    progress.max = 5;
+    progress.value = task.state === "done" ? 5 : stage;
+    progress.setAttribute("aria-label", "Uitvoeringsvoortgang");
+    live.append(progress);
+  }
+  if (steps.length) {
+    const list = element("ol", undefined, "steps");
+    for (const step of steps.slice(-8)) list.append(element("li", step));
+    live.append(list);
+  }
+  if (active.has(task.state)) {
+    const actions = element("div", undefined, "button-row");
+    actions.append(...controls(task));
+    live.append(actions);
+  }
+}
+
+async function refreshSession() {
+  state.session = await api("/api/session");
+  renderSession();
+}
+
+async function switchChat(id, taskId) {
+  state.watch = null;
+  hideCursor();
+  state.conversation = id || crypto.randomUUID().replaceAll("-", "");
+  state.history = [];
+  clearAttachment();
+  showView("chat");
+  const conversation = state.conversation;
+  const history = await api("/api/history?id=" + conversation);
+  if (state.conversation !== conversation) return;
+  state.history = history;
+  renderMessages();
+  if (state.session) renderSession();
+  const task = state.session?.tasks.find((item) => taskId ? item.id === taskId
+    : (item.conversation === conversation && active.has(item.state)));
+  if (task) void watch(task.id, !active.has(task.state));
+  else renderLive();
+}
+
+function hideCursor() {
+  $("#ai-cursor").hidden = true;
+  document.querySelectorAll(".ai-target").forEach((node) => node.classList.remove("ai-target"));
+}
+
+function cursorOn(target) {
+  if (!target?.getClientRects().length) return;
+  const cursor = $("#ai-cursor");
+  document.querySelectorAll(".ai-target").forEach((node) => node.classList.remove("ai-target"));
+  const rect = target.getBoundingClientRect();
+  cursor.style.transform = "translate(" + (rect.left + Math.min(rect.width / 2, 100)) + "px,"
+    + (rect.top + rect.height / 2) + "px)";
+  cursor.hidden = false;
+  target.classList.add("ai-target");
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function applyEvent(stream, event) {
+  const {kind, value} = event;
+  if (kind === "delta") {
+    stream.text += value;
+    let partial = $("#partial");
+    if (!partial) {
+      partial = message({role: "assistant", text: ""});
+      partial.id = "partial";
+      $("#messages").append(partial);
+    }
+    partial.querySelector(".content").textContent = stream.text;
+    if (state.view === "chat") scrollChat();
+    return;
+  }
+  if (value.text) stream.steps.push(value.text);
+  if (!value.view || stream.replay || stream.yielded || !$("#follow").checked) return;
+  if (kind === "navigate") {
+    cursorOn(document.querySelector('[data-view="' + value.view + '"]'));
+    await wait(300);
+    if (state.watch === stream && !stream.yielded) showView(value.view, true);
+  } else if (kind === "fill") {
+    const field = $("#field-" + value.view);
+    cursorOn(field);
+    const step = Math.max(1, Math.ceil(value.input.length / 18));
+    for (let end = step; end < value.input.length; end += step) {
+      if (state.watch !== stream || stream.yielded) return;
+      field.value = value.input.slice(0, end);
+      await wait(24);
+    }
+    if (state.watch === stream && !stream.yielded) field.value = value.input;
+  } else if (kind === "execute") {
+    cursorOn($("#run-" + value.view));
+    await wait(320);
+  }
+}
+
+async function watch(id, replay = false) {
+  const stream = {id, after: 0, text: "", steps: [], stage: 0, complete: false, yielded: false, replay};
+  state.watch = stream;
+  try {
+    while (state.watch === stream) {
+      const {task, events} = await api("/api/activity?id=" + id + "&after=" + stream.after);
+      if (state.watch !== stream) return;
+      for (const event of events) {
+        if (state.watch !== stream) return;
+        if (event.value.stage) stream.stage = event.value.stage;
+        if (event.value.text) renderLive(task, [...stream.steps, event.value.text]);
+        if (!replay || event.kind !== "delta") await applyEvent(stream, event);
+        stream.after = event.id;
+      }
+      if (state.watch !== stream) return;
+      renderLive(task);
+      if (!active.has(task.state) && events.length < 200) {
+        stream.complete = true;
+        hideCursor();
+        if (task.detail && task.state !== "done") showError(new Error(task.detail));
+        const history = await api("/api/history?id=" + task.conversation);
+        if (state.watch !== stream) return;
+        state.history = history;
+        renderMessages();
+        if (task.tool && task.artifact) $("#result-" + task.tool).replaceChildren(artifact(task.artifact));
+        await refreshSession();
+        return;
+      }
+      await wait(260);
+    }
+  } catch (error) {
+    if (state.watch === stream) showError(error);
+  }
+}
+
+async function submitTask(prompt, tool = null) {
+  if (state.loading) return;
+  state.loading = true;
+  $("#send").disabled = true;
+  showError();
+  const conversation = state.conversation;
+  try {
+    const data = await api("/api/tasks", "POST", {
+      conversation, prompt, tool, mode: $("#mode").value,
+      attachment: tool ? null : state.attachment,
+    });
+    if (state.conversation === conversation) {
+      state.history.push({role: "user", text: prompt.trim()});
+      state.watch = null;
+      renderMessages();
+      if (!tool) {
+        $("#prompt").value = "";
+        clearAttachment();
+      }
+      void watch(data.id);
+    }
+    await refreshSession();
+  } finally {
+    state.loading = false;
+    $("#send").disabled = false;
+  }
+}
+
+function clearAttachment() {
+  state.attachment = null;
+  $("#attachment").value = "";
+  $("#attachment-name").hidden = true;
+  $("#attachment-name").replaceChildren();
+}
+
+async function attach(file) {
+  if (!file) return;
+  const type = file.type || (/\.txt$/i.test(file.name) ? "text/plain" : "");
+  if (!["text/plain", "image/png", "image/jpeg"].includes(type)) {
+    throw new Error("Gebruik een TXT-, PNG- of JPEG-bestand.");
+  }
+  if (file.size > (type === "text/plain" ? 12000 : 6 * 1024 * 1024)) {
+    throw new Error("Dit bestand is te groot.");
+  }
+  const encoded = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("De bijlage kon niet worden gelezen."));
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.readAsDataURL(file);
+  });
+  state.attachment = {type, data: encoded};
+  const line = $("#attachment-name");
+  line.hidden = false;
+  line.replaceChildren(document.createTextNode(file.name + " "), button("Verwijderen", clearAttachment));
+}
+
+function clearNote() {
+  state.notesEditing = null;
+  $("#note").value = "";
+  $("#note-cancel").hidden = true;
+}
+
+async function boot() {
+  document.documentElement.dataset.theme = localStorage.getItem("jesse-theme") || "dark";
+  const session = await api("/api/session");
+  state.session = session;
+  makeToolViews(session.tools);
+  renderSession();
+  renderMessages();
+  renderLive();
+  const latest = session.tasks.find((task) => active.has(task.state));
+  if (latest) await switchChat(latest.conversation, latest.id);
+  void refreshModels().catch(showError);
+}
+
+document.querySelectorAll(".nav[data-view]").forEach((node) => {
+  node.addEventListener("click", () => showView(node.dataset.view));
+});
+$("#new-chat").addEventListener("click", () => void switchChat().catch(showError));
+$("#chat-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitTask($("#prompt").value).catch(showError);
+});
+$("#prompt").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    $("#chat-form").requestSubmit();
+  }
+});
+$("#chat-form").addEventListener("dragover", (event) => event.preventDefault());
+$("#chat-form").addEventListener("drop", (event) => {
+  event.preventDefault();
+  void attach(event.dataTransfer.files[0]).catch(showError);
+});
+$("#attachment").addEventListener("change", (event) => void attach(event.target.files[0]).catch(showError));
+$("#emergency").addEventListener("click", () => void control(null, "stop").catch(showError));
+$("#reload-models").addEventListener("click", () => void refreshModels().catch(showError));
+$("#theme").addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("jesse-theme", theme);
+});
+$("#note-cancel").addEventListener("click", clearNote);
+$("#note-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void api("/api/notes", "POST", {id: state.notesEditing, text: $("#note").value})
+    .then(() => { clearNote(); return refreshSession(); }).catch(showError);
+});
+$("#export").addEventListener("click", () => {
+  void Promise.all(state.session.conversations.map(async (row) => ({
+    ...row, messages: await api("/api/history?id=" + row.id),
+  }))).then((conversations) => {
+    const content = JSON.stringify({notes: state.session.notes, conversations}, null, 2);
+    const url = URL.createObjectURL(new Blob([content], {type: "application/json"}));
+    download("geheugen.json", url).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }).catch(showError);
+});
+document.addEventListener("pointerdown", () => {
+  if (state.watch && !$("#ai-cursor").hidden) {
+    state.watch.yielded = true;
+    hideCursor();
+  }
+});
+void boot().catch(showError);
