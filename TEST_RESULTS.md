@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.6.2 werkte de installer in Wine bij vanaf 0.6.1 met behoud van gebruikersgegevens. Een taak via de geïnstalleerde backend controleerde een lokaal gedeeltelijk modelbestand met alle bytes aanwezig, gebruikte de meegeleverde beeldengine en bracht een echte PNG van 512×512 terug. Die integratietest gebruikte één generatiestap. De officiële modelserver leverde een opgevraagd bytebereik en negen regressietests op Linux slaagden.
+
 In 0.6.1 duurde het hervatten van de laatste 137,6 MB van het officiële chatmodel 4,81 seconden met vier verbindingen en 13,42 seconden met één verbinding, inclusief SHA-256-controle. Vier regressietests dekken een bestaand gedeeltelijk bestand, hervatte segmenten, een server die bytebereiken negeert en hergebruik van een volledig bestand zonder netwerkverzoek.
 
 Voor 0.6.0 installeerde Wine de app en de update vanaf 0.5.0 met behoud van gegevens. De Windows-tests bevestigden lokaal chatten, screenshot, DPAPI-versleuteling en het heropenen vanuit het systeemvak. De Windows-uitvoerbare media-engines leverden echte H.264-video, een Whisper-transcript en een lokaal gegenereerde PNG. De WASI-uitvoerder leverde tekstuitvoer en weigerde een module die meer dan 32 MiB opeiste. Vulkan werd in de testomgeving zonder beschikbare GPU niet geactiveerd.
