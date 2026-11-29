@@ -2,7 +2,7 @@
 
 ## Windows-desktopinstaller
 
-Voor 0.6.2 werkte de installer in Wine bij vanaf 0.6.1 met behoud van gebruikersgegevens. Een taak via de geïnstalleerde backend controleerde een lokaal gedeeltelijk modelbestand met alle bytes aanwezig, gebruikte de meegeleverde beeldengine en bracht een echte PNG van 512×512 terug. Die integratietest gebruikte één generatiestap. De officiële modelserver leverde een opgevraagd bytebereik en negen regressietests op Linux slaagden.
+Voor 0.6.2 werkte de installer in Wine bij vanaf 0.6.1 met behoud van gebruikersgegevens. Een taak via de geïnstalleerde backend controleerde een lokaal gedeeltelijk modelbestand met alle bytes aanwezig, gebruikte de meegeleverde beeldengine en bracht een echte PNG van 512×512 terug. Die integratietest gebruikte één generatiestap. Met de normale twaalf stappen schreef de engine ook een geldige PNG van 512×512 na circa zes minuten. De API-testwachttermijn van vijf minuten verliep voordat die tweede render klaar was. De officiële modelserver leverde een opgevraagd bytebereik en negen regressietests op Linux slaagden.
 
 In 0.6.1 duurde het hervatten van de laatste 137,6 MB van het officiële chatmodel 4,81 seconden met vier verbindingen en 13,42 seconden met één verbinding, inclusief SHA-256-controle. Vier regressietests dekken een bestaand gedeeltelijk bestand, hervatte segmenten, een server die bytebereiken negeert en hergebruik van een volledig bestand zonder netwerkverzoek.
 
