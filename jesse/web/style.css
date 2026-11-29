@@ -34,6 +34,19 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { height: 100dvh; margin: 0; display: grid; grid-template-columns: 218px minmax(340px, 1fr) 286px; color: var(--text); background: var(--bg); }
+.window-bar { grid-column: 1 / -1; display: flex; align-items: stretch; background: var(--rail); user-select: none; }
+.window-drag { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; touch-action: none; }
+.window-drag span { color: var(--accent); font-size: 15px; }
+.window-bar button { width: 45px; padding: 0; border: 0; background: transparent; font-size: 18px; }
+.window-bar button:hover { background: var(--hover); }
+.window-bar [data-window-action="close"]:hover { background: #c42b1c; color: white; }
+body.custom-window { grid-template-rows: 35px minmax(0, 1fr); }
+body.desktop-chat { grid-template-columns: minmax(105px, 218px) minmax(0, 1fr); }
+.desktop-chat .inspector, .desktop-chat [data-tool-tab], .desktop-chat #follow-tools { display: none; }
+.custom-window .brand { display: none; }
+.workspace-menu summary { padding: 10px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+#rail-history .history { margin-top: 10px; }
+.chat-tool-status { width: min(100% - 36px, 760px); align-self: center; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 button, select, textarea { font: inherit; color: inherit; }
 button, select { cursor: pointer; }
 button:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -139,4 +152,5 @@ h2 { font-size: 13px; margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (max-width: 985px) { body { grid-template-columns: 168px minmax(320px, 1fr) 217px; } .inspector { padding: 12px 9px; } }
 @media (max-width: 720px) { body { grid-template-columns: 104px minmax(0, 1fr); } .rail { padding: 12px 5px; } .rail .brand { padding: 0 0 12px; gap: 4px; } .brand-mark { width: 25px; height: 25px; font-size: 15px; } .brand small, .inspector, .top-section, .top-divider { display: none; } .nav { gap: 2px; padding: 6px 3px; font-size: 10px; } .new { padding: 5px; font-size: 10px; gap: 2px; } .top { padding: 0 8px; } .rail-foot { font-size: 9px; } }
+@media (max-width: 720px) { body.desktop-chat { grid-template-columns: 110px minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .ai-cursor { transition: none; } .cursor-click::after { animation: none; } }

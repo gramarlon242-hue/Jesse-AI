@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.6.8 werkte de upgrade vanaf 0.6.7 in Wine. Een Windows-venster zonder systeemcaption kon maximaliseren, herstellen en minimaliseren. Chromium controleerde de ingebouwde knoppen met een nagebootste vensterbridge, de compacte zijbalk en een echte PDF als chatresultaat. De geïnstalleerde backend stuurde het juiste Roblox-startverzoek voor ‘open steal a creature op roblox’ met een nagebootste Windows-aanroep. De opdracht ‘Kun je een afbeelding maken met prompt: a photograph of a ginger cat’ leverde een echte 384×384-PNG op in Chat in circa 58 seconden, met de modelbestanden al lokaal. Er waren geen automatische schermwissels. Het volledige WebView2-venster is nog niet op fysieke Windows-hardware getest. Achttien Python-tests slaagden.
+
 Voor 0.6.7 werkte de upgrade vanaf 0.6.6 in Wine. De geïnstalleerde backend routeerde ‘ga naar roblox en speel steal a creature’ zonder taalmodel. Met een nagebootste Windows-aanroep controleerden we het Roblox-startverzoek en de officiële spelpagina als terugval. Roblox bevestigde de titel en het plaatsnummer via zijn openbare API. Achttien Python-tests slaagden.
 
 Voor 0.6.6 gaf de geïnstalleerde backend in Wine bij ‘waarom’ en ‘?’ een Nederlandse verduidelijkingsvraag. Chromium en een Wine-API-test bevestigden de wachtrij voor vier apps met nagebootste installatieprocessen. De SHA-256 van de officiële VoiceStudio-installer kwam overeen met de publicatie. De 32-bits installer kon niet draaien in de 64-bits Wine-omgeving zonder WoW64. De pakketinstallaties zijn nog niet op een fysieke Windows-pc getest. Zestien Python-tests slaagden.

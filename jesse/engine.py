@@ -47,6 +47,8 @@ PREPARE = {
 
 
 def explicit_tool(prompt):
+    prompt = re.sub(r"^(?:(?:graag|please|kun je|kan je|wil je|zou je|can you|could you)\s+)+",
+                    "", prompt, flags=re.I)
     if re.match(r"^(?:transcribeer|transcribe|zet (?:mijn |deze )?opname om in tekst)\b", prompt, re.I):
         return "transcript"
     if re.match(r"^(?:maak|genereer|create|make)\b.{0,65}\b(?:workflow|zip-pakket|pakket met pdf en voice-over)\b",
@@ -57,8 +59,9 @@ def explicit_tool(prompt):
     if re.match(r"^(?:maak|genereer|compose|create|make)\b.{0,65}\b(?:muziek|music|melodie|soundtrack)\b", prompt, re.I):
         return "music"
     for tool, nouns in INTENTS.items():
-        if re.search(rf"^(?:graag |please )?(?:{CREATION})\b[^.\n]{{0,80}}?\b(?:{nouns})\b",
-                     prompt, re.IGNORECASE):
+        if (re.match(rf"^(?:{CREATION})\b[^.\n]{{0,80}}?\b(?:{nouns})\b", prompt, re.I)
+                or re.match(rf"^(?:(?:een|an?|het)\s+)?(?:{nouns})\s+(?:maken|genereren|ontwerpen|schrijven)\b",
+                            prompt, re.I)):
             return tool
     if re.match(r"^(?:spreek|lees (?:dit|de tekst) voor|say aloud|read aloud)\b", prompt, re.IGNORECASE):
         return "audio"
@@ -80,6 +83,12 @@ def clarify_followup(store, conversation, prompt):
     ):
         return "Waar wil je meer over weten?"
     return None
+
+
+def literal_input(tool, prompt):
+    marker = r"prompt" if tool == "images" else r"tekst|text|saying|zeg"
+    literal = re.search(rf"\b(?:{marker})\s*:\s*(.+)$", prompt, re.I | re.S)
+    return literal[1].strip().strip('"“”') if literal else ""
 
 
 class Engine:
@@ -188,6 +197,10 @@ class Engine:
                 literal = re.search(r"\b(?:tekst|text)\s*:\s*(.+)$", prompt, re.I | re.S)
                 if literal:
                     content = literal[1].strip()
+            if not tool and not attachment and direct in PREPARE:
+                literal = literal_input(direct, prompt)
+                if literal:
+                    tool, content = direct, literal
             if not tool and attachment and attachment.get("demuxer"):
                 tool = "transcript"
             computer_action = (parse_command(prompt)
@@ -263,9 +276,7 @@ class Engine:
                         except (ValueError, AttributeError, RuntimeError):
                             pass
                     if tool:
-                        marker = r"prompt" if tool == "images" else r"tekst|text|saying|zeg"
-                        literal = re.search(rf"\b(?:{marker})\s*:\s*(.+)$", prompt, re.I | re.S)
-                        content = literal[1].strip().strip('"“”') if literal else ""
+                        content = literal_input(tool, prompt)
                         if not content:
                             preparation = PREPARE[tool]
                             if tool == "documents" and doc_format == "xlsx":
@@ -300,8 +311,9 @@ class Engine:
                 check()
                 meta = TOOLS[tool]
                 self.store.write("UPDATE tasks SET tool=? WHERE id=?", tool, task)
-                quiet_image = self.computer and tool == "images"
-                if not quiet_image:
+                if self.computer:
+                    event("progress", {"text": meta["button"] + "…"})
+                else:
                     event("navigate", {"view": tool, "text": f"{meta['label']} openen", "stage": 2})
                     event("fill", {"view": tool, "input": content, "text": f"{meta['field']} invullen", "stage": 3})
                     event("execute", {"view": tool, "text": meta["button"], "stage": 4})
@@ -325,7 +337,7 @@ class Engine:
                 event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
                 if tool == "images" and job["tool"] is None:
                     result += self.review_image(job, prompt, artifact, event)
-                if not quiet_image:
+                if not self.computer:
                     event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
             check()
             state = "done"
@@ -349,7 +361,7 @@ class Engine:
                 else:
                     for suffix in (".html", ".png", ".wav", ".pdf", ".docx", ".xlsx", ".pptx", ".mp4", ".txt", ".zip"):
                         (self.folder / (task + suffix)).unlink(missing_ok=True)
-                    if tool and not (self.computer and tool == "images"):
+                    if tool and not self.computer:
                         event("navigate", {"view": "chat", "text": "Terug naar de chat", "stage": 5})
                     self.store.status(task, state, error)
                 self.active.pop(task, None)

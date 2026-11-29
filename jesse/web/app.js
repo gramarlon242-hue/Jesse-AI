@@ -63,6 +63,35 @@ function showError(error) {
   target.textContent = error ? error.message : "";
 }
 
+function setupWindowBar() {
+  if (typeof window.jesseWindowControl !== "function") return;
+  const bar = $("#window-bar");
+  const maximize = bar.querySelector('[data-window-action="toggle-maximize"]');
+  async function action(name) {
+    const maximized = await window.jesseWindowControl(name);
+    const label = maximized ? "Vorig formaat" : "Maximaliseren";
+    maximize.textContent = maximized ? "❐" : "□";
+    maximize.title = label;
+    maximize.setAttribute("aria-label", label);
+  }
+  bar.querySelectorAll("[data-window-action]").forEach((control) => {
+    control.addEventListener("click", () => void action(control.dataset.windowAction).catch(showError));
+  });
+  $("#window-drag").addEventListener("pointerdown", (event) => {
+    if (event.button === 0 && event.pointerType === "mouse") {
+      event.preventDefault();
+      void action("drag").catch(showError);
+    }
+  });
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => void action("state").catch(showError), 100);
+  });
+  document.body.classList.add("custom-window");
+  bar.hidden = false;
+}
+
 function showView(view, automatic = false) {
   if (!automatic && state.watch) state.watch.yielded = view !== "chat";
   state.view = view;
@@ -372,6 +401,12 @@ function renderLive(task, steps = state.watch?.steps || [], stage = state.watch?
     stage = 0;
   }
   const progressText = state.watch?.id === task?.id && active.has(task?.state) ? state.watch.progress : "";
+  const inline = $("#chat-tool-status");
+  const inlineText = state.session?.desktop && task?.tool && active.has(task.state)
+    ? progressText || (task.state === "paused" ? "Gepauzeerd" : labels[task.tool] + " · " + states[task.state])
+    : "";
+  if (inline.textContent !== inlineText) inline.textContent = inlineText;
+  inline.hidden = !inlineText;
   const signature = JSON.stringify([task?.id, task?.state, task?.detail, task?.model, task?.tool, steps, stage, progressText]);
   if (state.liveSignature === signature) return;
   state.liveSignature = signature;
@@ -474,7 +509,7 @@ async function applyEvent(stream, event) {
     return;
   }
   if (value.text) stream.steps.push(value.text);
-  if (!value.view || stream.replay || stream.yielded || !$("#follow").checked) return;
+  if (!value.view || state.session?.desktop || stream.replay || stream.yielded || !$("#follow").checked) return;
   if (kind === "navigate") {
     cursorOn(document.querySelector('[data-view="' + value.view + '"]'), true);
     await wait(300);
@@ -605,6 +640,7 @@ function clearNote() {
 
 async function boot() {
   document.documentElement.dataset.theme = localStorage.getItem("jesse-theme") || "dark";
+  setupWindowBar();
   const mode = localStorage.getItem("jesse-mode");
   const select = $("#mode");
   if (Array.from(select.options).some((option) => option.value === mode)) select.value = mode;
@@ -612,10 +648,15 @@ async function boot() {
   const session = await api("/api/session");
   state.session = session;
   state.setup = session.desktop_setup;
+  if (session.desktop) {
+    document.body.classList.add("desktop-chat");
+    $("#workspace-menu").open = false;
+    $("#rail-history").append($("#history").closest(".history"));
+  }
   document.querySelectorAll("[data-desktop]").forEach((node) => { node.hidden = !session.desktop; });
   document.querySelectorAll("[data-plugins]").forEach((node) => { node.hidden = !session.plugins; });
   renderSetup();
-  makeToolViews(session.tools);
+  if (!session.desktop) makeToolViews(session.tools);
   renderSession();
   renderMessages();
   renderLive();

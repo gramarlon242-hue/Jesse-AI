@@ -132,6 +132,7 @@ func main() {
 			break
 		}
 		view.SetSize(680, 480, webview.HintMin)
+		configureWindowChrome(view, url)
 		view.Navigate(url)
 		view.Run()
 		view.Destroy()

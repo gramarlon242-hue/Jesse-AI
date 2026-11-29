@@ -11,25 +11,32 @@
   <script src="/workspace.js" defer></script>
 </head>
 <body>
+  <header id="window-bar" class="window-bar" hidden>
+    <div id="window-drag" class="window-drag"><span aria-hidden="true">✳</span> Jesse AI</div>
+    <button type="button" data-window-action="minimize" aria-label="Minimaliseren" title="Minimaliseren">−</button>
+    <button type="button" data-window-action="toggle-maximize" aria-label="Maximaliseren" title="Maximaliseren">□</button>
+    <button type="button" data-window-action="close" aria-label="Sluiten" title="Sluiten">×</button>
+  </header>
   <aside class="rail">
     <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><div>Jesse AI<small>Persoonlijke werkruimte</small></div></div>
     <button type="button" class="new" id="new-chat"><span aria-hidden="true">＋</span> Nieuw gesprek</button>
     <nav aria-label="Werkruimte">
-      <span class="nav-label">Werkruimte</span>
       <button class="nav current" data-view="chat"><span aria-hidden="true">◫</span> Chat</button>
+      <details id="workspace-menu" class="workspace-menu" open>
+      <summary>Werkruimte</summary>
       <button class="nav" data-view="activity"><span aria-hidden="true">◴</span> Live Activity</button>
       <button class="nav" data-view="files"><span aria-hidden="true">▤</span> Bestanden</button>
       <button class="nav" data-view="projects"><span aria-hidden="true">▥</span> Projecten</button>
       <button class="nav" data-view="browser"><span aria-hidden="true">◎</span> Browser</button>
       <button class="nav" data-view="apps" data-desktop hidden><span aria-hidden="true">▦</span> Apps</button>
-      <span class="nav-label">Creatief</span>
-      <button class="nav" data-view="images"><span aria-hidden="true">▧</span> Afbeeldingen</button>
-      <button class="nav" data-view="audio"><span aria-hidden="true">♩</span> Audio</button>
-      <button class="nav" data-view="video"><span aria-hidden="true">▷</span> Video</button>
-      <button class="nav" data-view="music"><span aria-hidden="true">♫</span> Muziek</button>
-      <button class="nav" data-view="transcript"><span aria-hidden="true">≡</span> Transcriptie</button>
-      <button class="nav" data-view="documents"><span aria-hidden="true">▱</span> Documenten</button>
-      <button class="nav" data-view="workflow"><span aria-hidden="true">↳</span> Workflows</button>
+      <span class="nav-label" data-tool-tab>Creatief</span>
+      <button class="nav" data-tool-tab data-view="images"><span aria-hidden="true">▧</span> Afbeeldingen</button>
+      <button class="nav" data-tool-tab data-view="audio"><span aria-hidden="true">♩</span> Audio</button>
+      <button class="nav" data-tool-tab data-view="video"><span aria-hidden="true">▷</span> Video</button>
+      <button class="nav" data-tool-tab data-view="music"><span aria-hidden="true">♫</span> Muziek</button>
+      <button class="nav" data-tool-tab data-view="transcript"><span aria-hidden="true">≡</span> Transcriptie</button>
+      <button class="nav" data-tool-tab data-view="documents"><span aria-hidden="true">▱</span> Documenten</button>
+      <button class="nav" data-tool-tab data-view="workflow"><span aria-hidden="true">↳</span> Workflows</button>
       <span class="nav-label">Systeem</span>
       <button class="nav" data-view="notes"><span aria-hidden="true">⌘</span> Geheugen</button>
       <button class="nav" data-view="models"><span aria-hidden="true">◈</span> Modellen</button>
@@ -37,6 +44,8 @@
       <button class="nav" data-view="computer" data-desktop hidden><span aria-hidden="true">▣</span> Computer</button>
       <button class="nav" data-view="vault" data-desktop hidden><span aria-hidden="true">◇</span> Wachtwoordkluis</button>
       <button class="nav" data-view="plugins" data-plugins hidden><span aria-hidden="true">⌗</span> Plugins</button>
+      </details>
+      <div id="rail-history"></div>
     </nav>
     <div class="rail-foot">
       <span id="app-version">Jesse AI v__APP_VERSION__</span>
@@ -52,6 +61,7 @@
         <button id="setup-model" type="button" class="subtle" hidden>Opnieuw proberen</button>
       </div>
       <div id="messages" class="messages" aria-live="polite"></div>
+      <p id="chat-tool-status" class="chat-tool-status" role="status" hidden></p>
       <div class="composer">
         <form id="chat-form">
           <label class="sr-only" for="prompt">Jouw opdracht</label>
@@ -72,7 +82,7 @@
     </section>
     <section class="view page" id="view-activity" hidden>
       <h1>Live Activity</h1><p class="lede">Volg de voortgang van je opdrachten en beheer actieve taken.</p>
-      <label class="switch"><input id="follow" type="checkbox" checked> Laat Jesse zichtbaar door de app navigeren</label>
+      <label id="follow-tools" class="switch"><input id="follow" type="checkbox" checked> Laat Jesse zichtbaar door de app navigeren</label>
       <div id="all-tasks" class="list"></div>
     </section>
     <section class="view page" id="view-files" hidden>

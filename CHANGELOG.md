@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.6.8
+
+- Jesse tekent zijn eigen titelbalk met slepen, minimaliseren, maximaliseren en sluiten.
+- Op Windows staan gesprekken links en zijn de overige schermen samengebracht onder **Werkruimte**.
+- Afbeeldingen en andere toolresultaten verschijnen direct in Chat. Een compacte statusregel toont de voortgang zonder automatische schermwissels.
+
 ## 0.6.7
 
 - ‘Ga naar Roblox en speel Steal a Creature’ gaat rechtstreeks naar de Windows-actie voor dat spel. Als Windows Roblox niet kan openen, opent Jesse de officiële spelpagina.

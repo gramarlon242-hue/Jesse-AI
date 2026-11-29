@@ -49,6 +49,7 @@ class WindowsCommands(unittest.TestCase):
     def test_compound_roblox_command_selects_the_exact_experience(self):
         action = parse_command("ga naar roblox en speel steal a creature")
         self.assertEqual(action, ("roblox_game", "Steal a Creature", "107203649927250"))
+        self.assertEqual(parse_command("open steal a creature op roblox"), action)
         self.assertEqual(parse_command('Speel "Steal a Creature" op Roblox!'), action)
         with patch("jesse.computer.os.startfile", create=True) as start:
             result, _ = perform(action, None)
