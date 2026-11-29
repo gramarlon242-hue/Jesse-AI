@@ -24,6 +24,11 @@ SD_MODEL = Asset(
     "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/451f4fe16113bff5a5d2269ed5ad43b0592e9a14/v1-5-pruned-emaonly.safetensors",
     4265146304, "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa",
 )
+IMAGE_MODEL = Asset(
+    "DreamShaper8_LCM_q4_0.gguf",
+    "https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf/resolve/56ac67e016b599c1eaf5be04e68980ff6bbdfa32/DreamShaper8_LCM_q4_0.gguf",
+    1625373856, "a59b01541f145b1f799390922d99eb1182274e05f9e3037b7f627c5577b78866",
+)
 WHISPER_MODEL = Asset(
     "ggml-base-q5_1.bin",
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin",
@@ -57,7 +62,7 @@ VULKAN = Asset(
 PACKS = {
     "ffmpeg": ("Video- en audio-engine", (FFMPEG,), "ffmpeg"),
     "whisper": ("Whisper-transcriptie", (WHISPER, WHISPER_MODEL), "whisper-cli"),
-    "diffusion": ("Stable Diffusion-afbeeldingen", (SD, SD_MODEL), "sd-cli"),
+    "diffusion": ("Lokaal beeldmodel", (SD, IMAGE_MODEL), "sd-cli"),
     "memory": ("Semantisch zoekmodel", (EMBEDDING,), "llama-server"),
     "vulkan": ("Vulkan-versnelling voor chat", (VULKAN,), "llama-server"),
 }
@@ -73,8 +78,10 @@ class Resources:
 
     def assets(self, name):
         assets = PACKS[name][1]
-        if name == "diffusion" and self.bundled_diffusion():
-            return (SD_MODEL,)
+        if name == "diffusion":
+            legacy = self.folder / name / SD_MODEL.filename
+            model = SD_MODEL if file_size(legacy) == SD_MODEL.size else IMAGE_MODEL
+            assets = (model,) if self.bundled_diffusion() else (SD, model)
         return assets if os.name == "nt" else tuple(a for a in assets if not a.filename.endswith(".zip"))
 
     def bundled_diffusion(self):
@@ -149,14 +156,15 @@ class Resources:
             for asset in self.assets(name):
                 path = folder / asset.filename
                 if not verified_file(path, asset):
-                    parallel = asset is SD_MODEL
+                    parallel = asset in (SD_MODEL, IMAGE_MODEL)
                     remaining = remaining_bytes(path, asset, parallel=parallel)
                     if shutil.disk_usage(folder).free < remaining + 180 * 1024 ** 2:
                         raise RuntimeError("Er is onvoldoende ruimte voor dit mediapakket.")
                     if path.exists():
                         path.unlink()
+                    label = "Beeldmodel downloaden" if parallel else asset.filename
                     download_model(asset, path, stop, lambda _, text: self.mark(
-                        name, "downloading", f"{asset.filename} · {text.partition(' · ')[2] or text}", stop,
+                        name, "downloading", f"{label} · {text.partition(' · ')[2]}" if " · " in text else text, stop,
                     ), workers=4 if parallel else 1)
                 if stop.is_set():
                     self.mark(name, "available", "Download gepauzeerd.", stop)

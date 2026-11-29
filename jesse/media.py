@@ -14,6 +14,7 @@ from array import array
 from pathlib import Path
 
 from .providers import NO_CONSOLE
+from .resources import IMAGE_MODEL
 
 
 def run(command, check, workspace, timeout=480):
@@ -54,11 +55,23 @@ def transcribe(resources, workspace, upload, check):
 
 
 def diffusion(resources, workspace, target, text, check, mode):
-    steps = {"fast": "12", "balanced": "16", "auto": "20", "quality": "30"}[mode]
-    run([resources.executable("diffusion"), "-m", str(resources.model("diffusion")), "-p", text,
-         "-o", str(target), "-W", "512", "-H", "512", "--steps", steps], check, workspace, timeout=2400)
-    if target.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-        raise RuntimeError("De beeldengine leverde geen geldig PNG-bestand op.")
+    engine = resources.executable("diffusion")
+    model = resources.model("diffusion")
+    size = {"fast": "384", "auto": "448", "balanced": "512", "quality": "512"}[mode]
+    options = []
+    if model.name == IMAGE_MODEL.filename:
+        steps = {"fast": "4", "auto": "4", "balanced": "5", "quality": "8"}[mode]
+        options.extend(["--sampling-method", "lcm", "--cfg-scale", "2.0"])
+    else:
+        steps = {"fast": "8", "auto": "12", "balanced": "16", "quality": "30"}[mode]
+    decoder = Path(engine).with_name("taesd.safetensors")
+    if mode in ("fast", "auto") and decoder.is_file():
+        options.extend(["--taesd", str(decoder)])
+    run([engine, "-m", str(model), "-p", text, "-o", str(target),
+         "-W", size, "-H", size, "--steps", steps, *options], check, workspace, timeout=2400)
+    with target.open("rb") as image:
+        if image.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise RuntimeError("De beeldengine leverde geen geldig PNG-bestand op.")
 
 
 def make_video(resources, workspace, target, text, check, image=None):

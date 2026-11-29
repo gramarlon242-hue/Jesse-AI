@@ -130,7 +130,7 @@ function makeToolViews(tools) {
     const result = element("div", undefined, "list");
     result.id = "result-" + name;
     const description = name === "images" && state.session?.desktop
-      ? "Jesse downloadt het beeldmodel eenmalig bij je eerste opdracht (4,3 GB). Daarna maakt de app lokaal afbeeldingen."
+      ? "Jesse haalt het beeldmodel bij het eerste gebruik zelf op (circa 1,6 GB). Daarna werkt het offline."
       : descriptions[name];
     section.append(element("h1", tool.label), element("p", description, "lede"), form, result);
     $("#tool-views").append(section);
@@ -176,7 +176,7 @@ function renderSetup() {
   button.disabled = Boolean(busy);
   $("#model-setup").hidden = !setup || setup.state === "done";
   $("#model-setup-detail").textContent = setup?.detail || "";
-  $("#send").disabled = state.loading || Boolean(setup && setup.state !== "done");
+  $("#send").disabled = state.loading;
   const hint = $("#model-hint");
   if (busy || setup?.state === "failed") {
     hint.textContent = setup.detail;
@@ -366,7 +366,13 @@ async function control(id, action) {
 }
 
 function renderLive(task, steps = state.watch?.steps || [], stage = state.watch?.stage || 0) {
-  const signature = JSON.stringify([task?.id, task?.state, task?.detail, task?.model, task?.tool, steps, stage]);
+  const image = task?.tool === "images" && state.session?.desktop;
+  if (image) {
+    steps = [];
+    stage = 0;
+  }
+  const progressText = state.watch?.id === task?.id && active.has(task?.state) ? state.watch.progress : "";
+  const signature = JSON.stringify([task?.id, task?.state, task?.detail, task?.model, task?.tool, steps, stage, progressText]);
   if (state.liveSignature === signature) return;
   state.liveSignature = signature;
   const live = $("#live");
@@ -376,9 +382,10 @@ function renderLive(task, steps = state.watch?.steps || [], stage = state.watch?
   }
   live.replaceChildren(element("strong", states[task.state]));
   if (task.detail) live.append(element("p", task.detail, "danger"));
-  if (task.model) live.append(element("p", "Model · " + task.model));
+  if (task.model && !image) live.append(element("p", "Model · " + task.model));
   if (task.tool) live.append(element("p", "Tool · " + labels[task.tool]));
-  if (stage || task.state === "done") {
+  if (progressText) live.append(element("p", progressText, "media-progress"));
+  if (!image && (stage || task.state === "done")) {
     const progress = element("progress");
     progress.max = 5;
     progress.value = task.state === "done" ? 5 : stage;
@@ -462,6 +469,10 @@ async function applyEvent(stream, event) {
     if (state.view === "chat") scrollChat();
     return;
   }
+  if (kind === "progress") {
+    stream.progress = value.text;
+    return;
+  }
   if (value.text) stream.steps.push(value.text);
   if (!value.view || stream.replay || stream.yielded || !$("#follow").checked) return;
   if (kind === "navigate") {
@@ -485,7 +496,7 @@ async function applyEvent(stream, event) {
 }
 
 async function watch(id, replay = false) {
-  const stream = {id, after: 0, text: "", steps: [], stage: 0, complete: false, yielded: false, replay};
+  const stream = {id, after: 0, text: "", steps: [], stage: 0, progress: "", complete: false, yielded: false, replay};
   state.watch = stream;
   try {
     while (state.watch === stream) {
@@ -494,7 +505,7 @@ async function watch(id, replay = false) {
       for (const event of events) {
         if (state.watch !== stream) return;
         if (event.value.stage) stream.stage = event.value.stage;
-        if (event.value.text) renderLive(task, [...stream.steps, event.value.text]);
+        if (event.value.text && event.kind !== "progress") renderLive(task, [...stream.steps, event.value.text]);
         if (!replay || event.kind !== "delta") await applyEvent(stream, event);
         stream.after = event.id;
       }
@@ -521,7 +532,6 @@ async function watch(id, replay = false) {
 
 async function submitTask(prompt, tool = null, options = {}) {
   if (state.loading) return;
-  if (!tool && state.setup && state.setup.state !== "done") return;
   state.loading = true;
   $("#send").disabled = true;
   showError();

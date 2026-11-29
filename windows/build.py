@@ -37,6 +37,13 @@ SD_URL = (
     "master-1158-b3319c0/sd-master-b3319c0-bin-win-cpu-x64.zip"
 )
 SD_SHA256 = "100ddf7399cdd90df16b1d257ff71febaad041583c05df673f6234c52994e74d"
+TAESD_URL = (
+    "https://huggingface.co/madebyollin/taesd/resolve/"
+    "614f76814bbe30edbe2e627ace1c2234c81a2c0e/diffusion_pytorch_model.safetensors"
+)
+TAESD_SHA256 = "db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549"
+TAESD_LICENSE_URL = "https://raw.githubusercontent.com/madebyollin/taesd/fdbae2df989db95761f482efb8977e1182fb68d2/LICENSE"
+TAESD_LICENSE_SHA256 = "261497cf8e9ed613ed1fa5ddf48af32cdf50545b2ccd9edd7eacc91fb9255d6e"
 MODULES = {
     "github.com/jchv/go-webview2": "go-webview2",
     "github.com/jchv/go-winloader": "go-winloader",
@@ -126,6 +133,8 @@ def main():
     parser.add_argument("--llama-license", type=Path)
     parser.add_argument("--crt-zip", type=Path)
     parser.add_argument("--diffusion-zip", type=Path)
+    parser.add_argument("--taesd", type=Path)
+    parser.add_argument("--taesd-license", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()
@@ -153,6 +162,9 @@ def main():
         bundle_notices(args.go, payload / "licences")
         diffusion = verified_download(staging / "diffusion.zip", SD_URL, SD_SHA256, args.diffusion_zip)
         prepare_diffusion(diffusion, payload)
+        verified_download(payload / "diffusion" / "taesd.safetensors", TAESD_URL, TAESD_SHA256, args.taesd)
+        verified_download(payload / "licences" / "taesd.txt",
+                          TAESD_LICENSE_URL, TAESD_LICENSE_SHA256, args.taesd_license)
         verified_download(payload / "licences" / "llama.cpp.txt",
                           LLAMA_LICENSE_URL, LLAMA_LICENSE_SHA256, args.llama_license)
         option = "/" if os.name == "nt" else "-"

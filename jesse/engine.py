@@ -201,6 +201,8 @@ class Engine:
                 vision = "images" in history[-1]
                 candidates = self.models.candidates(job["mode"], vision)
                 if not candidates:
+                    if self.models.managed and not vision:
+                        raise RuntimeError(self.models.managed.status()["detail"])
                     raise RuntimeError(
                         "Er is geen lokaal beeldmodel beschikbaar." if vision else
                         "Er is geen lokaal taalmodel bereikbaar. Stel een lokaal model in of start Ollama."
@@ -247,7 +249,7 @@ class Engine:
                     )
                     if self.computer:
                         instruction += (
-                            " Windows-opdrachten werken met ‘Open Kladblok’, ‘Open Downloads’, "
+                            " Windows-opdrachten werken met ‘Ga naar Roblox’, ‘Open Kladblok’, ‘Open Downloads’, "
                             "‘Open https://example.com’ en ‘Maak een screenshot’. "
                             "Noem die voorbeelden bij vragen over ondersteunde computeracties."
                         )
@@ -261,12 +263,15 @@ class Engine:
                 check()
                 meta = TOOLS[tool]
                 self.store.write("UPDATE tasks SET tool=? WHERE id=?", tool, task)
-                event("navigate", {"view": tool, "text": f"{meta['label']} openen", "stage": 2})
-                event("fill", {"view": tool, "input": content, "text": f"{meta['field']} invullen", "stage": 3})
-                event("execute", {"view": tool, "text": meta["button"], "stage": 4})
+                quiet_image = self.computer and tool == "images"
+                if not quiet_image:
+                    event("navigate", {"view": tool, "text": f"{meta['label']} openen", "stage": 2})
+                    event("fill", {"view": tool, "input": content, "text": f"{meta['field']} invullen", "stage": 3})
+                    event("execute", {"view": tool, "text": meta["button"], "stage": 4})
                 artifact = execute(
                     tool, content, task, self.folder, check, job["mode"], kind=doc_format, upload=attachment,
                     resources=self.resources, step=lambda text: event("step", {"text": text, "stage": 4}),
+                    progress=lambda text: event("progress", {"text": text}),
                 ).name
                 check()
                 result = {
@@ -283,7 +288,8 @@ class Engine:
                 event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
                 if tool == "images" and job["tool"] is None:
                     result += self.review_image(job, prompt, artifact, event)
-                event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
+                if not quiet_image:
+                    event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
             check()
             state = "done"
         except Stopped:
@@ -306,7 +312,7 @@ class Engine:
                 else:
                     for suffix in (".html", ".png", ".wav", ".pdf", ".docx", ".xlsx", ".pptx", ".mp4", ".txt", ".zip"):
                         (self.folder / (task + suffix)).unlink(missing_ok=True)
-                    if tool:
+                    if tool and not (self.computer and tool == "images"):
                         event("navigate", {"view": "chat", "text": "Terug naar de chat", "stage": 5})
                     self.store.status(task, state, error)
                 self.active.pop(task, None)

@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.6.4
+
+- ‘Ga naar Roblox’ opent de website via Windows, ook terwijl het taalmodel nog opstart.
+- Jesse downloadt standaard het 1,6 GB grote DreamShaper LCM-beeldmodel. Een eerder volledig opgehaald Stable Diffusion-model blijft bruikbaar.
+- De stand Snel maakt kleinere afbeeldingen met minder rekenstappen. Snel en Automatisch gebruiken de meegeleverde TAESD-decoder.
+- Een Windows-afbeeldingsopdracht blijft in het huidige scherm. De activiteit toont één actuele regel tijdens het downloaden en maken.
+
 ## 0.6.3
 
 - De actuele versie van Jesse AI staat altijd linksonder in het venster.

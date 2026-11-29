@@ -46,7 +46,7 @@ def comfy_checkpoint():
 
 
 def execute(tool, text, task_id, folder, check, mode, *, kind="html", upload=None,
-            resources=None, step=lambda _: None):
+            resources=None, step=lambda _: None, progress=lambda _: None):
     if tool == "documents":
         target = folder / f"{task_id}.{kind}"
         check()
@@ -55,8 +55,8 @@ def execute(tool, text, task_id, folder, check, mode, *, kind="html", upload=Non
         target = folder / f"{task_id}.png"
         if resources and (os.name == "nt" or resources.ready("diffusion")
                           or resources.executable("diffusion") and not comfy_checkpoint()):
-            need(resources, "diffusion", check, step)
-            step("Afbeelding lokaal genereren")
+            need(resources, "diffusion", check, progress)
+            progress("Afbeelding lokaal maken…")
             with TemporaryDirectory(dir=folder) as saved:
                 media.diffusion(resources, Path(saved), target, text, check, mode)
         else:
@@ -74,13 +74,13 @@ def execute(tool, text, task_id, folder, check, mode, *, kind="html", upload=Non
             if tool == "video":
                 if upload and upload["type"] not in ("image/png", "image/jpeg"):
                     raise RuntimeError("Voeg voor deze video een PNG- of JPEG-afbeelding toe.")
-                need(resources, "ffmpeg", check, step)
+                need(resources, "ffmpeg", check, progress)
                 media.make_video(resources, workspace, target, text, check, upload["data"] if upload else None)
             elif tool == "transcript" or upload:
                 if not upload or not upload.get("demuxer"):
                     raise RuntimeError("Voeg een ondersteund audio- of videobestand toe.")
-                need(resources, "ffmpeg", check, step)
-                need(resources, "whisper", check, step)
+                need(resources, "ffmpeg", check, progress)
+                need(resources, "whisper", check, progress)
                 step("Spraak herkennen")
                 text = media.transcribe(resources, workspace, upload, check)
                 if tool == "transcript":

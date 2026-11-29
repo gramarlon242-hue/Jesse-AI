@@ -26,6 +26,7 @@ FOLDERS = {
     "documenten": ("Documenten", "shell:Personal"),
     "downloads": ("Downloads", "shell:Downloads"),
 }
+WEBSITES = {"roblox": ("Roblox", "https://www.roblox.com/")}
 
 
 def parse_command(prompt):
@@ -39,7 +40,7 @@ def parse_command(prompt):
         text, re.I,
     ):
         return "capture", "Hoofdscherm", None
-    target_text = re.fullmatch(r"(?:(?:graag|please) )?open\s+(.+)", text, re.I)
+    target_text = re.fullmatch(r"(?:(?:graag|please) )?(?:open|ga naar|surf naar|go to)\s+(.+)", text, re.I)
     if not target_text:
         target_text = re.fullmatch(r"(?:(?:kun|kan|wil) je|zou je)\s+(.+?)\s+openen[.!?]?", text, re.I)
     if not target_text:
@@ -50,6 +51,8 @@ def parse_command(prompt):
         return "program", *PROGRAMS[name]
     if name in FOLDERS:
         return "folder", *FOLDERS[name]
+    if name in WEBSITES:
+        return "website", *WEBSITES[name]
     if re.fullmatch(r"https?://[^\s<>\x00-\x1f\x7f\"\\]{1,2048}", target, re.I):
         try:
             url = urlsplit(target)
@@ -64,19 +67,20 @@ def perform(action, target):
     kind, label, value = action
     if kind == "help":
         return ("Ik kan op deze Windows-pc ondersteunde programma’s, mappen en websites openen en je "
-                "hoofdscherm vastleggen. Probeer ‘Open Kladblok’, ‘Open Downloads’ of ‘Maak een screenshot’.", None)
+                "hoofdscherm vastleggen. Probeer ‘Ga naar Roblox’, ‘Open Kladblok’ of ‘Maak een screenshot’.", None)
     if kind == "capture":
         capture_primary_screen(target)
         return "Ik heb een screenshot van je hoofdscherm gemaakt.", target.name
     try:
+        if kind == "website":
+            os.startfile(value)
+            return f"Windows heeft {label} in je browser geopend.", None
         root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         if kind == "program":
             app = root / ("explorer.exe" if value == "explorer.exe" else "System32/" + value)
             command = [str(app)]
-        elif kind == "folder":
-            command = [str(root / "explorer.exe"), value]
         else:
-            command = [str(root / "System32/rundll32.exe"), "url.dll,FileProtocolHandler", value]
+            command = [str(root / "explorer.exe"), value]
         try:
             subprocess.Popen(command, creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
