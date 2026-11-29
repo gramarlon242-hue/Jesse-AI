@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.6.5
+
+- Apps-tabblad voor OpenHiggsfield, VoiceStudio, OpenSEO, AppFlowy, OpenWhispr, OpenProject, Cal.diy, Chatwoot en Cap.
+- Chat kan de apps direct openen. Zelfgehoste webadressen blijven lokaal bewaard.
+- Computer kan de Windows-aanwijzer naar het gekozen element bewegen. Esc annuleert de actie tijdens de beweging.
+
 ## 0.6.4
 
 - ‘Ga naar Roblox’ opent de website via Windows, ook terwijl het taalmodel nog opstart.

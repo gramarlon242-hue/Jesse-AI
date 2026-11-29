@@ -7,6 +7,7 @@ import uuid
 from collections import deque
 from urllib.error import HTTPError
 
+from .apps import open_app
 from .computer import parse_command, perform
 from .documents import format_for
 from .providers import image_context
@@ -62,10 +63,11 @@ def explicit_tool(prompt):
 
 
 class Engine:
-    def __init__(self, store, models, folder, computer=False, resources=None):
+    def __init__(self, store, models, folder, computer=False, resources=None, launcher=None):
         self.store, self.models, self.folder = store, models, folder
         self.computer = computer
         self.resources = resources
+        self.launcher = launcher
         self.pending = deque()
         self.active = {}
         self.condition = threading.Condition()
@@ -172,12 +174,19 @@ class Engine:
                                if self.computer and not tool and not attachment and not scheduled else None)
             if computer_action:
                 self.store.write("UPDATE tasks SET tool='computer' WHERE id=?", task)
-                kind, label, _ = computer_action
+                kind, label, value = computer_action
                 action = ("Screenshot maken" if kind == "capture" else
                           "Computeracties uitleggen" if kind == "help" else f"{label} openen")
                 event("step", {"text": action, "stage": 4})
                 check()
-                result, artifact = perform(computer_action, self.folder / f"{task}.png")
+                if kind == "app":
+                    try:
+                        open_app(self.store, self.launcher, value)
+                    except ValueError as exc:
+                        raise RuntimeError(str(exc)) from exc
+                    result = f"Ik heb {label} geopend."
+                else:
+                    result, artifact = perform(computer_action, self.folder / f"{task}.png")
                 event("step", {"text": "Computeropdracht afgerond", "stage": 5})
             elif tool is None:
                 rows = self.store.query(

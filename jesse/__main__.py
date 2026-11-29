@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .browser import read_page, website
+from .apps import app_catalog, open_app, save_address
 from .computer import automate
 from . import __version__
 from .desktop_setup import DesktopSetup
@@ -74,7 +75,7 @@ class App(ThreadingHTTPServer):
         self.plugins = data / "plugins"
         self.plugins.mkdir(exist_ok=True)
         self.launcher = os.environ.get("JESSE_DESKTOP_EXECUTABLE") if self.desktop else None
-        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources)
+        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.launcher)
         self.workspace = Workspace(self.store, self.engine, data)
 
     def setting(self, key):
@@ -177,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
                 "plugins": bool(self.server.launcher),
                 "projects": store.query("SELECT * FROM projects ORDER BY name"),
             }
+        elif path == "/api/apps" and self.server.desktop:
+            data = app_catalog(store)
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
                     "checkpoints": [] if self.server.desktop else checkpoints(),
@@ -296,6 +299,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/browser-open" and self.server.launcher:
             address = website(clean(body.get("url"), 2048))
             subprocess.Popen([self.server.launcher, "--browse", address, "browser"], creationflags=NO_CONSOLE)
+        elif path == "/api/apps" and self.server.desktop:
+            action = body.get("action", "open")
+            if action == "configure":
+                save_address(self.server.store, body.get("id"), body.get("address"))
+            else:
+                open_app(self.server.store, self.server.launcher, body.get("id"), action)
         elif path == "/api/computer" and self.server.desktop:
             self.send(200, automate(body))
             return

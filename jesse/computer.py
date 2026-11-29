@@ -5,10 +5,13 @@ import os
 import re
 import struct
 import subprocess
+import threading
 import zlib
 from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from .apps import ALIASES, APPS
 
 
 PROGRAMS = {
@@ -27,6 +30,7 @@ FOLDERS = {
     "downloads": ("Downloads", "shell:Downloads"),
 }
 WEBSITES = {"roblox": ("Roblox", "https://www.roblox.com/")}
+AUTOMATION_LOCK = threading.Lock()
 
 
 def parse_command(prompt):
@@ -53,6 +57,9 @@ def parse_command(prompt):
         return "folder", *FOLDERS[name]
     if name in WEBSITES:
         return "website", *WEBSITES[name]
+    if name in ALIASES:
+        key = ALIASES[name]
+        return "app", APPS[key].name, key
     if re.fullmatch(r"https?://[^\s<>\x00-\x1f\x7f\"\\]{1,2048}", target, re.I):
         try:
             url = urlsplit(target)
@@ -175,6 +182,8 @@ def automate(action):
     if action_type != "windows" and (type(action.get("window")) is not int or action["window"] <= 0):
         raise ValueError("Selecteer eerst een Windows-venster.")
     if action_type in ("click", "write"):
+        if any(type(action.get(option, False)) is not bool for option in ("cursor", "highlight")):
+            raise ValueError("Ongeldige instelling voor de aanwijzer.")
         if not re.fullmatch(r"-?\d+(,-?\d+){0,18}", str(action.get("element", ""))):
             raise ValueError("Inspecteer het venster voordat je een element bedient.")
         if not isinstance(action.get("label"), str) or len(action["label"]) > 500:
@@ -184,6 +193,8 @@ def automate(action):
     root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = Path(__file__).with_name("uia.ps1").read_text(encoding="utf-8")
+    if not AUTOMATION_LOCK.acquire(blocking=False):
+        raise ValueError("Jesse is nog bezig met een Windows-actie.")
     try:
         response = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
                                   env={**os.environ, "JESSE_UIA_REQUEST": json.dumps(action, ensure_ascii=True)},
@@ -191,6 +202,8 @@ def automate(action):
         result = json.loads(response.stdout.decode("utf-8-sig"))
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise ValueError("Windows UI Automation reageert niet op deze actie.") from exc
+    finally:
+        AUTOMATION_LOCK.release()
     if result.get("error"):
         raise ValueError(result["error"][:220])
     return result

@@ -59,6 +59,11 @@ a { color: var(--accent); }
 .lamp { background: var(--accent); display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
 .icon-btn { padding: 4px 7px; border: 1px solid var(--line); background: transparent; }
 .rail-foot .icon-btn { margin-left: auto; }
+.apps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 12px; }
+.apps-grid .row { display: flex; flex-direction: column; align-items: stretch; gap: 9px; min-width: 0; }
+.apps-grid p { margin: 0; }
+.apps-grid .button-row { flex-wrap: wrap; }
+.apps-grid details input { width: 100%; margin: 7px 0; }
 main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .top { min-height: 61px; border-bottom: 1px solid var(--line); padding: 0 23px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .top-section, .top-divider { color: var(--dim); margin-right: 8px; }

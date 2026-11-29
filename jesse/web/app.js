@@ -12,7 +12,7 @@ const labels = {
   audio: "Audio", documents: "Documenten", notes: "Geheugen", models: "Modellen", computer: "Computer",
   projects: "Projecten", automations: "Automatisering", browser: "Browser", vault: "Wachtwoordkluis",
   video: "Video", music: "Muziek", transcript: "Transcriptie", workflow: "Workflows",
-  plugins: "Plugins",
+  plugins: "Plugins", apps: "Apps",
 };
 const descriptions = {
   documents: "Maak HTML, PDF, Word, Excel of PowerPoint. Gebruik CSV-tekst voor Excel en scheid dia’s met lege regels.",

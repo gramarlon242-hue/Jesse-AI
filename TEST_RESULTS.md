@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.6.5 werkte de upgrade vanaf 0.6.4 in Wine. De geïnstalleerde backend toonde negen apps, routeerde ‘open higgsfield’ zonder taalmodel en opende het ingestelde Cal.diy-adres via een nagebootste browseraanroep. Via user32 kon de Wine-desktop de echte systeemaanwijzer verplaatsen en de nieuwe positie teruglezen. Het PowerShell-script is syntactisch gecontroleerd. Chromium bevestigde de appkaarten, het opslaan van een serveradres en de aanwijzeroptie in de aanvraag voor het gekozen element. De volledige Windows UI Automation-keten op fysieke Windows-hardware is nog niet getest. Dertien Python-tests slaagden.
+
 Voor 0.6.4 werkte de upgrade vanaf 0.6.3 in Wine. De chatopdracht ‘ga naar roblox’ bereikte de nagebootste Windows-shell met de juiste HTTPS-URL en zonder taalmodel. De geïnstalleerde app maakte in de stand Snel via de chat een echte PNG van 384×384 in 52,4 seconden met het beeldmodel al op schijf. Jesse downloadde en verifieerde het volledige DreamShaper-model apart vanaf de officiële pakket-URL. Chromium bevestigde dat een nieuwe voortgangsregel de vorige vervangt. Elf Python-tests slaagden.
 
 Voor 0.6.3 werkte de upgrade vanaf 0.5.0 in Wine met behoud van gebruikersgegevens. De installer verving de oude startscriptkopie, installeerde de beeldengine en de verpakte backend toonde versie 0.6.3 en gaf een lokaal chatantwoord. Chromium bevestigde dat de versie linksonder zichtbaar bleef in drie venstergroottes, ook bij scrollen door de navigatie. De chatopdracht ‘maak een foto van een kat’ leverde in Wine een echte PNG van 512×512 op met één generatiestap.

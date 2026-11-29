@@ -8,11 +8,50 @@ const windowsWorkspace = (() => {
 
   function view(name) {
     if (name === "projects") projects();
+    if (name === "apps") void apps().catch(showError);
     if (name === "models") void resources().catch(showError);
     else clearTimeout(resourceTimer);
     if (name === "automations") void automations().catch(showError);
     if (name === "vault") void vault().catch(showError);
     if (name === "plugins") void plugins().catch(showError);
+  }
+
+  async function apps() {
+    const rows = await api("/api/apps");
+    $("#apps-list").replaceChildren(...rows.map((app) => {
+      const card = element("article", undefined, "row");
+      const actions = element("div", undefined, "button-row");
+      const launch = (action) => api("/api/apps", "POST", {id: app.id, action});
+      if (app.address || app.installed || app.web) {
+        const label = app.address ? "Server openen" : app.installed ? "App openen" : "Webapp openen";
+        actions.append(button(label, () => launch("open"), "primary"));
+      }
+      actions.append(button(app.desktop ? "Downloadpagina" : "Handleiding", () => launch("guide")),
+        button("Broncode", () => launch("source")));
+      card.append(element("strong", app.name), element("p", app.description, "muted"), actions);
+      if (app.configurable) {
+        const details = element("details");
+        details.open = !app.address && !app.installed && !app.web && !app.desktop;
+        const form = element("form");
+        const address = element("input");
+        address.type = "url";
+        address.maxLength = 2048;
+        address.value = app.address;
+        address.placeholder = "https://voorbeeld.nl";
+        address.setAttribute("aria-label", "Eigen serveradres voor " + app.name);
+        const save = element("button", "Adres opslaan", "subtle");
+        save.type = "submit";
+        form.append(address, save);
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          void api("/api/apps", "POST", {id: app.id, action: "configure", address: address.value.trim()})
+            .then(apps).catch(showError);
+        });
+        details.append(element("summary", "Eigen server"), form);
+        card.append(details);
+      }
+      return card;
+    }));
   }
 
   function projectSet(id) {
@@ -191,7 +230,7 @@ const windowsWorkspace = (() => {
       const actions = element("div", undefined, "button-row");
       async function run(action, text) {
         await api("/api/computer", "POST", {action, window: id, element: control.id, label: control.label,
-          highlight: $("#windows-highlight").checked, text});
+          highlight: $("#windows-highlight").checked, cursor: $("#windows-cursor").checked, text});
         if (windowsTarget === id) await inspect(id);
       }
       if (control.click) actions.append(button("Klik", () => run("click")));

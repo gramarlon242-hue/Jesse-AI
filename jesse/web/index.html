@@ -21,6 +21,7 @@
       <button class="nav" data-view="files"><span aria-hidden="true">▤</span> Bestanden</button>
       <button class="nav" data-view="projects"><span aria-hidden="true">▥</span> Projecten</button>
       <button class="nav" data-view="browser"><span aria-hidden="true">◎</span> Browser</button>
+      <button class="nav" data-view="apps" data-desktop hidden><span aria-hidden="true">▦</span> Apps</button>
       <span class="nav-label">Creatief</span>
       <button class="nav" data-view="images"><span aria-hidden="true">▧</span> Afbeeldingen</button>
       <button class="nav" data-view="audio"><span aria-hidden="true">♩</span> Audio</button>
@@ -118,10 +119,15 @@
       </form>
       <div class="list" id="browser-page" aria-live="polite"></div>
     </section>
+    <section class="view page" id="view-apps" hidden>
+      <h1>Apps</h1><p class="lede">Open een webapp, een geïnstalleerde Windows-app of je eigen server.</p>
+      <div id="apps-list" class="apps-grid" aria-live="polite"></div>
+    </section>
     <section class="view page" id="view-computer" hidden>
-      <h1>Computer</h1><p class="lede">Inspecteer een Windows-venster en bedien de beschikbare elementen.</p>
+      <h1>Computer</h1><p class="lede">Kies een zichtbaar venster en een bedieningselement. Houd Esc ingedrukt terwijl de aanwijzer beweegt om de actie te annuleren.</p>
       <div class="button-row"><button type="button" class="primary" id="windows-refresh">Vensters tonen</button>
-      <label class="muted"><input type="checkbox" id="windows-highlight" checked> Actie markeren op het scherm</label></div>
+      <label class="muted"><input type="checkbox" id="windows-cursor" checked> Windows-aanwijzer gebruiken</label>
+      <label class="muted"><input type="checkbox" id="windows-highlight"> Actie markeren op het scherm</label></div>
       <div id="windows-list" class="list"></div><div id="windows-controls" class="list"></div>
     </section>
     <section class="view page" id="view-vault" hidden>

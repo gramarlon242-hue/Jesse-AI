@@ -4,11 +4,57 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
 $inputData = $env:JESSE_UIA_REQUEST | ConvertFrom-Json
+if ($inputData.cursor) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class JessePointer {
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+}
+'@
+    try { $null = [JessePointer]::SetThreadDpiAwarenessContext([IntPtr](-4)) } catch {}
+}
 $controlView = [Windows.Automation.TreeWalker]::ControlViewWalker
 $root = [Windows.Automation.AutomationElement]::RootElement
 
 function Write-Result($result) {
     ConvertTo-Json -Compress -Depth 5 -InputObject $result
+}
+
+function Move-JessePointer($window, $target) {
+    $null = [JessePointer]::SetForegroundWindow($window)
+    $point = [Windows.Point]::new()
+    if (!$target.TryGetClickablePoint([ref]$point)) {
+        throw 'Maak het gekozen element volledig zichtbaar en probeer opnieuw.'
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $x = [int]$point.X
+    $y = [int]$point.Y
+    if (![Windows.Forms.SystemInformation]::VirtualScreen.Contains($x, $y)) {
+        throw 'Het gekozen element valt buiten het scherm.'
+    }
+    $start = [Windows.Forms.Cursor]::Position
+    for ($i = 1; $i -le 18; $i++) {
+        if ([JessePointer]::GetAsyncKeyState(27) -band 0x8000) { throw 'Windows-actie geannuleerd.' }
+        $portion = $i / 18.0
+        if (![JessePointer]::SetCursorPos(
+            [int]($start.X + ($x - $start.X) * $portion), [int]($start.Y + ($y - $start.Y) * $portion))) {
+            throw 'Windows geeft Jesse geen toegang tot de muisaanwijzer.'
+        }
+        Start-Sleep -Milliseconds 25
+    }
+    $current = [Windows.Forms.Cursor]::Position
+    $confirmedPoint = [Windows.Point]::new()
+    if ([Math]::Abs($current.X - $x) -gt 3 -or [Math]::Abs($current.Y - $y) -gt 3 -or
+        !$target.TryGetClickablePoint([ref]$confirmedPoint) -or
+        [Math]::Abs($confirmedPoint.X - $x) -gt 3 -or [Math]::Abs($confirmedPoint.Y - $y) -gt 3) {
+        throw 'De aanwijzer of het element is verplaatst. Probeer opnieuw.'
+    }
+    if ([JessePointer]::GetAsyncKeyState(27) -band 0x8000) { throw 'Windows-actie geannuleerd.' }
 }
 
 try {
@@ -72,6 +118,14 @@ try {
                 [Windows.Forms.Application]::DoEvents()
                 Start-Sleep -Milliseconds 450
             } finally { $overlay.Dispose() }
+        }
+        if ($inputData.cursor) {
+            Move-JessePointer ([IntPtr][int]$inputData.window) $element
+            $current = $element.Current
+            if (!$current.IsEnabled -or $current.IsPassword -or $current.IsOffscreen -or
+                $current.Name -ne $info.Name) {
+                throw 'Dit bedieningselement is gewijzigd. Inspecteer het venster opnieuw.'
+            }
         }
         if ($inputData.action -eq 'click') { $invoke.Invoke() }
         if ($inputData.action -eq 'write') { $value.SetValue([string]$inputData.text) }
