@@ -1,0 +1,228 @@
+package updates
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const maxInstaller = 100 * 1024 * 1024
+const downloadRoot = "https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/"
+
+var (
+	releaseVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)
+	commitID       = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	sha256Hex      = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+type release struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	SHA256  string `json:"sha256"`
+	Size    int64  `json:"size"`
+}
+
+type signedRelease struct {
+	Manifest  string `json:"manifest"`
+	Signature string `json:"signature"`
+}
+
+type Installer struct {
+	Path    string
+	Version string
+	size    int64
+	digest  string
+}
+
+func (i Installer) Verify() error {
+	return verifyFile(i.Path, i.size, i.digest)
+}
+
+type Checker struct {
+	client    *http.Client
+	key       ed25519.PublicKey
+	root      string
+	installed string
+	dir       string
+}
+
+func New(installed, directory string) *Checker {
+	key, err := base64.StdEncoding.DecodeString("3Jrq3YMadwp6DTJDcuRP5DsqgW7RqXZDtLLwmXKiNhQ=")
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		panic("Jesse update public key is invalid")
+	}
+	return &Checker{
+		client: &http.Client{
+			Timeout: 5 * time.Minute,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		key: key, root: downloadRoot, installed: installed, dir: directory,
+	}
+}
+
+// Watch checks on launch and periodically until an update is ready or the app closes.
+func (c *Checker) Watch(ctx context.Context, ready chan<- Installer, report func(error)) {
+	timer := time.NewTicker(15 * time.Minute)
+	defer timer.Stop()
+	for {
+		installer, err := c.Check(ctx)
+		if err != nil && ctx.Err() == nil {
+			report(err)
+		}
+		if installer != nil {
+			select {
+			case ready <- *installer:
+			case <-ctx.Done():
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (c *Checker) Check(ctx context.Context) (*Installer, error) {
+	if !releaseVersion.MatchString(c.installed) {
+		return nil, errors.New("invalid installed version")
+	}
+	body, err := c.get(ctx, c.root+"windows-downloads/latest.json")
+	if err != nil {
+		return nil, err
+	}
+	var signed signedRelease
+	err = json.NewDecoder(io.LimitReader(body, 8192)).Decode(&signed)
+	body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("read update manifest: %w", err)
+	}
+	info, err := c.authenticate(signed)
+	if err != nil {
+		return nil, err
+	}
+	if !newer(info.Version, c.installed) {
+		return nil, nil
+	}
+	if err := os.MkdirAll(c.dir, 0700); err != nil {
+		return nil, err
+	}
+	installer := &Installer{
+		Path: filepath.Join(c.dir, "JesseAI-"+info.Version+"-Setup.exe"), Version: info.Version,
+		size: info.Size, digest: info.SHA256,
+	}
+	if installer.Verify() == nil {
+		return installer, nil
+	}
+	if err := c.download(ctx, info, installer.Path); err != nil {
+		return nil, err
+	}
+	return installer, nil
+}
+
+func (c *Checker) authenticate(signed signedRelease) (release, error) {
+	var info release
+	payload, err := base64.StdEncoding.DecodeString(signed.Manifest)
+	if err != nil {
+		return info, errors.New("invalid update manifest encoding")
+	}
+	signature, err := base64.StdEncoding.DecodeString(signed.Signature)
+	if err != nil || !ed25519.Verify(c.key, payload, signature) {
+		return info, errors.New("update manifest signature was rejected")
+	}
+	if err := json.Unmarshal(payload, &info); err != nil {
+		return info, err
+	}
+	if !releaseVersion.MatchString(info.Version) || !commitID.MatchString(info.Commit) ||
+		!sha256Hex.MatchString(info.SHA256) || info.Size <= 0 || info.Size > maxInstaller {
+		return info, errors.New("invalid update manifest fields")
+	}
+	return info, nil
+}
+
+func (c *Checker) get(ctx context.Context, url string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		response.Body.Close()
+		return nil, fmt.Errorf("update server returned HTTP %d", response.StatusCode)
+	}
+	return response.Body, nil
+}
+
+func (c *Checker) download(ctx context.Context, info release, destination string) error {
+	address := c.root + info.Commit + "/v" + info.Version + "/JesseAI-Setup-x64.exe"
+	body, err := c.get(ctx, address)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	file, err := os.CreateTemp(c.dir, "download-*.part")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	written, copyErr := io.Copy(file, io.LimitReader(body, info.Size+1))
+	closeErr := file.Close()
+	if err := errors.Join(copyErr, closeErr); err != nil {
+		return err
+	}
+	if written != info.Size {
+		return errors.New("update download has an unexpected length")
+	}
+	if err := verifyFile(file.Name(), info.Size, info.SHA256); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), destination)
+}
+
+func verifyFile(path string, size int64, expected string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	count, err := io.Copy(hash, io.LimitReader(file, size+1))
+	if err != nil {
+		return err
+	}
+	if count != size || hex.EncodeToString(hash.Sum(nil)) != expected {
+		return errors.New("update installer checksum was rejected")
+	}
+	return nil
+}
+
+func newer(candidate, installed string) bool {
+	a, b := strings.Split(candidate, "."), strings.Split(installed, ".")
+	for index, part := range a {
+		left, _ := strconv.Atoi(part)
+		right, _ := strconv.Atoi(b[index])
+		if left != right {
+			return left > right
+		}
+	}
+	return false
+}

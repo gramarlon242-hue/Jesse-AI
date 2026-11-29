@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.3.0
+
+- Jesse controleert op gepubliceerde Windows-updates en installeert een gedownloade update bij het afsluiten.
+- Het updatekanaal verifieert een Ed25519-handtekening, de versie, de bestandsgrootte en SHA-256.
+
 ## 0.2.1
 
 - Windows gebruikt een vrije lokale poort als de standaardpoort is bezet.

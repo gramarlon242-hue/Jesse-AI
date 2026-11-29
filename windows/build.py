@@ -20,7 +20,7 @@ WEBVIEW_URL = (
     "9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe"
 )
 WEBVIEW_SHA256 = "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4"
-RELEASE = "0.2.1"
+RELEASE = "0.3.0"
 MODULES = {
     "github.com/jchv/go-webview2": "go-webview2",
     "github.com/jchv/go-winloader": "go-winloader",
@@ -91,7 +91,8 @@ def main():
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         subprocess.run([
             args.go, "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-            "-ldflags=-H=windowsgui -s -w", "-o", str(payload / "JesseAI.exe"), ".",
+            f"-ldflags=-H=windowsgui -s -w -X main.appVersion={RELEASE}",
+            "-o", str(payload / "JesseAI.exe"), ".",
         ], cwd=HERE, env={**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}, check=True)
         bundle_notices(args.go, payload / "licences")
         option = "/" if os.name == "nt" else "-"

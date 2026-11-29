@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -20,11 +21,13 @@ import (
 
 	webview "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+	"jesse-ai/desktop/internal/updates"
 )
 
 const appName = "Jesse AI"
 
 var errDataInUse = errors.New("Jesse data directory is already in use")
+var appVersion = "0.0.0"
 
 var (
 	user32              = windows.NewLazySystemDLL("user32.dll")
@@ -96,20 +99,44 @@ func main() {
 		}
 		return
 	}
-	defer stop()
-
 	view := webview.NewWithOptions(webview.WebViewOptions{
 		DataPath: filepath.Join(root, "webview"), AutoFocus: true,
 		WindowOptions: webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true},
 	})
 	if view == nil {
+		stop()
 		message("Jesse AI kon het venster niet openen. Installeer Microsoft Edge WebView2 Runtime via de website van Microsoft.")
 		return
 	}
-	defer view.Destroy()
 	view.SetSize(680, 480, webview.HintMin)
 	view.Navigate(url)
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan updates.Installer, 1)
+	checker := updates.New(appVersion, filepath.Join(root, "updates"))
+	go checker.Watch(ctx, ready, func(err error) { log.Print("Updatecontrole: ", err) })
 	view.Run()
+	cancel()
+	view.Destroy()
+	stop()
+	select {
+	case update := <-ready:
+		if err := installUpdate(update); err != nil {
+			log.Print("Update-installatie: ", err)
+		}
+	default:
+	}
+}
+
+func installUpdate(update updates.Installer) error {
+	if err := update.Verify(); err != nil {
+		return err
+	}
+	cmd := exec.Command(update.Path, "/S", "/JESSEUPDATE="+strconv.Itoa(os.Getpid()))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 func startBackend(folder string, logFile *os.File) (string, func(), error) {

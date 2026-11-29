@@ -2,6 +2,7 @@ Target amd64-unicode
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JesseAI"
 !define WEBVIEW_KEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -39,7 +40,26 @@ Function .onInit
     Abort
   ${EndIf}
   SetRegView 64
+  Call WaitForUpdater
   Call RequireClosedApp
+FunctionEnd
+
+Function WaitForUpdater
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} "$0" "/JESSEUPDATE=" $1
+  ${IfNot} ${Errors}
+  ${AndIf} $1 > 0
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i r1) p.r2'
+    ${If} $2 != 0
+      System::Call 'kernel32::WaitForSingleObject(p r2, i 20000) i.r3'
+      System::Call 'kernel32::CloseHandle(p r2)'
+      ${If} $3 != 0
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 Function RequireClosedApp

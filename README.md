@@ -4,13 +4,15 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/ae554041f11ee76a39340997648ebef051e8d2e2/v0.2.1/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/074f36a3e977082fae9991aa77cf5773a4f1af4a/v0.3.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. In het eigen appvenster staat **Lokaal AI-model instellen** als er nog geen model beschikbaar is. De knop installeert zo nodig Ollama via Windows Package Manager en downloadt een passend model.
 
 De desktopinstaller bevat Python. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Voor de eerste installatie van WebView2, Ollama en het taalmodel is internet nodig. Voor lokaal chatten heb je daarna geen account, cloud-API of abonnement nodig.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/ae554041f11ee76a39340997648ebef051e8d2e2/v0.2.1/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/074f36a3e977082fae9991aa77cf5773a4f1af4a/v0.3.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+
+Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
 Wie de broncode rechtstreeks wil draaien kan `Installeren.cmd` blijven gebruiken. Meldt Jesse dat de gegevensmap in gebruik is, sluit dan de andere Jesse-sessie. De oudere ZIP-versie kan actief blijven nadat je het venster sluit. Herstart in dat geval Windows en open Jesse via het Startmenu.
 
@@ -45,5 +47,7 @@ De broncode gebruikt standaard `http://127.0.0.1:8765`. De desktopapp gebruikt p
 ## Windows-installer bouwen
 
 Bouw met Python, Go en NSIS via `python windows/build.py --output dist`. Het bouwscript gebruikt de gepinde Go-modules, CPython en WebView2-bootstrapper en maakt een apart SHA-256-bestand.
+
+Publiceer de geteste installer onder `v<versie>/JesseAI-Setup-x64.exe` op de tak `windows-downloads`. Maak met `windows/sign_update.py` en de privépublicatiesleutel een manifest met de volledige commit-SHA van dat bestand. Publiceer daarna het ondertekende manifest als `latest.json` op dezelfde tak. Houd de privésleutel buiten Git.
 
 Zie [voortgang](PROGRESS.md), [architectuur](ARCHITECTURE.md), [ontwikkeling](DEVELOPMENT_PLAN.md), [taken](TASKS.md), [beveiliging](SECURITY.md), [testresultaten](TEST_RESULTS.md) en [wijzigingen](CHANGELOG.md).
