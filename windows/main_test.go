@@ -104,6 +104,11 @@ func TestPackagedBackend(t *testing.T) {
 		response.Body.Close()
 		t.Fatal("Jesse is still listening after the launcher stopped it")
 	}
+	if _, reopened, err := startBackend(app, log); err != nil {
+		t.Fatalf("Jesse could not start again after closing: %v", err)
+	} else {
+		reopened()
+	}
 }
 
 func checkLocalChat(t *testing.T, client *http.Client, address string, page []byte) {
@@ -212,14 +217,80 @@ func TestBackgroundTrayReopens(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	event, err := windows.CreateEvent(nil, 0, 0, nil)
+	mutex, err := acquireDesktop()
+	if err != nil || mutex == 0 {
+		t.Fatalf("Start desktop: %v (handle %d)", err, mutex)
+	}
+	defer windows.CloseHandle(mutex)
+	defer windows.ReleaseMutex(mutex)
+
+	attempt := make(chan desktopAttempt, 1)
+	go tryDesktop(attempt)
+	if !waitInTray() {
+		t.Fatal("The Windows tray could not reopen Jesse")
+	}
+	if result := <-attempt; result.err != nil || result.started {
+		t.Fatalf("The shortcut should reactivate the tray instance: %+v", result)
+	}
+}
+
+func TestDesktopReopensWithOldSignalAndWaitsForShutdown(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	oldName := windows.StringToUTF16Ptr("Local\\JesseAI.Show")
+	event, err := windows.CreateEvent(nil, 0, 0, oldName)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(event)
-	timer := time.AfterFunc(500*time.Millisecond, func() { windows.SetEvent(event) })
-	defer timer.Stop()
-	if !waitInTray(event) {
-		t.Fatal("The Windows tray could not reopen Jesse")
+
+	// In 0.7.1 a valid handle returned with ERROR_ALREADY_EXISTS caused
+	// the startup dialog as long as any process kept the old signal open.
+	duplicate, err := windows.CreateEvent(nil, 0, 0, oldName)
+	if duplicate == 0 || !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		t.Fatalf("Could not reproduce the old Windows result: %v (handle %d)", err, duplicate)
 	}
+	defer windows.CloseHandle(duplicate)
+
+	mutex, err := acquireDesktop()
+	if err != nil || mutex == 0 {
+		t.Fatalf("An old signal must not block startup: %v (handle %d)", err, mutex)
+	}
+	defer windows.CloseHandle(mutex)
+
+	attempt := make(chan desktopAttempt, 1)
+	go tryDesktop(attempt)
+	select {
+	case result := <-attempt:
+		windows.ReleaseMutex(mutex)
+		t.Fatalf("The shortcut returned before shutdown finished: %+v", result)
+	case <-time.After(250 * time.Millisecond):
+	}
+	if err := windows.ReleaseMutex(mutex); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-attempt:
+		if result.err != nil || !result.started {
+			t.Fatalf("The shortcut could not start after shutdown: %+v", result)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Starting after shutdown timed out")
+	}
+}
+
+type desktopAttempt struct {
+	started bool
+	err     error
+}
+
+func tryDesktop(result chan<- desktopAttempt) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	mutex, err := acquireDesktop()
+	if mutex != 0 {
+		windows.ReleaseMutex(mutex)
+		windows.CloseHandle(mutex)
+	}
+	result <- desktopAttempt{mutex != 0, err}
 }

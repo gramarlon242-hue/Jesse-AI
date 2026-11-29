@@ -60,12 +60,12 @@ func keepBackground(address string) bool {
 	return err == nil && strings.Contains(string(body), `name="jesse-background" content="enabled"`)
 }
 
-func waitInTray(reopen windows.Handle) bool {
+func waitInTray() bool {
 	shell := windows.NewLazySystemDLL("shell32.dll")
 	kernel := windows.NewLazySystemDLL("kernel32.dll")
 	notify := shell.NewProc("Shell_NotifyIconW")
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
-	class := windows.StringToUTF16Ptr("JesseAI.SchedulerTray")
+	class := windows.StringToUTF16Ptr(trayWindowClass)
 	reopenView := false
 	var window uintptr
 	destroy := user32.NewProc("DestroyWindow")
@@ -134,25 +134,6 @@ func waitInTray(reopen windows.Handle) bool {
 	}
 	defer notify.Call(2, uintptr(unsafe.Pointer(&data)))
 
-	done, err := windows.CreateEvent(nil, 1, 0, nil)
-	if err != nil {
-		destroy.Call(window)
-		drainQuit()
-		return false
-	}
-	signaled := make(chan struct{})
-	go func() {
-		defer close(signaled)
-		wait, _ := windows.WaitForMultipleObjects([]windows.Handle{done, reopen}, false, windows.INFINITE)
-		if wait == 1 {
-			user32.NewProc("PostMessageW").Call(window, trayShow, 0, 0)
-		}
-	}()
-	defer func() {
-		windows.SetEvent(done)
-		<-signaled
-		windows.CloseHandle(done)
-	}()
 	get := user32.NewProc("GetMessageW")
 	translate := user32.NewProc("TranslateMessage")
 	dispatch := user32.NewProc("DispatchMessageW")

@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.7.2
+
+- Jesse opent ook als het oude Windows-signaal nog bestaat. Een tweede start opent het bestaande venster of wacht tot de vorige sessie is afgesloten.
+- De installer en de launcher gebruiken dezelfde vergrendeling, zodat Jesse wacht als de installatie nog bezig is.
+
 ## 0.7.1
 
 - Jesse kiest een lokaal Qwen3.5-taalmodel op basis van beschikbaar geheugen en schijfruimte.

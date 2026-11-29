@@ -35,6 +35,7 @@ var (
 	messageBox          = user32.NewProc("MessageBoxW")
 	findWindow          = user32.NewProc("FindWindowW")
 	showWindow          = user32.NewProc("ShowWindow")
+	showWindowAsync     = user32.NewProc("ShowWindowAsync")
 	setForegroundWindow = user32.NewProc("SetForegroundWindow")
 )
 
@@ -63,32 +64,16 @@ func main() {
 		return
 	}
 	runtime.LockOSThread()
-	reopen, err := windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr("Local\\JesseAI.Show"))
+	mutex, err := acquireDesktop()
 	if err != nil {
-		message("Jesse AI kon het Windows-signaal niet openen.")
+		message("Jesse AI kon de werkruimte niet openen. " + err.Error())
 		return
 	}
-	defer windows.CloseHandle(reopen)
-	mutexName := windows.StringToUTF16Ptr("Local\\JesseAI.Desktop")
-	mutex, err := windows.CreateMutex(nil, false, mutexName)
-	if mutex != 0 {
-		defer windows.CloseHandle(mutex)
-	}
-	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		title := windows.StringToUTF16Ptr(appName)
-		window, _, _ := findWindow.Call(0, uintptr(unsafe.Pointer(title)))
-		if window != 0 {
-			showWindow.Call(window, 9)
-			setForegroundWindow.Call(window)
-		} else {
-			windows.SetEvent(reopen)
-		}
+	if mutex == 0 {
 		return
 	}
-	if err != nil {
-		message("Jesse AI kon niet starten.")
-		return
-	}
+	defer windows.CloseHandle(mutex)
+	defer windows.ReleaseMutex(mutex)
 
 	local, err := os.UserCacheDir()
 	if err != nil {
@@ -148,7 +133,7 @@ func main() {
 		view.Run()
 		closeWindow()
 		view.Destroy()
-		if restartRequested || !keepBackground(url) || !waitInTray(reopen) {
+		if restartRequested || !keepBackground(url) || !waitInTray() {
 			break
 		}
 	}

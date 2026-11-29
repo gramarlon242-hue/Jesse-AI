@@ -5,6 +5,7 @@ Target amd64-unicode
 !include "FileFunc.nsh"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JesseAI"
 !define WEBVIEW_KEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+Var DesktopLock
 
 Name "Jesse AI"
 OutFile "${OUTPUT}"
@@ -65,7 +66,7 @@ Function WaitForUpdater
 FunctionEnd
 
 Function RequireClosedApp
-  FindWindow $0 "" "Jesse AI"
+  FindWindow $0 "webview" "Jesse AI"
   ${If} $0 == 0
     FindWindow $0 "JesseAI.SchedulerTray" ""
   ${EndIf}
@@ -73,9 +74,26 @@ Function RequireClosedApp
     FindWindow $0 "JesseAI.Browser" ""
   ${EndIf}
   IntCmp $0 0 done
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI af, ook in het systeemvak, en start de installatie opnieuw."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI af, ook in het systeemvak, en start de installatie opnieuw." /SD IDOK
+  SetErrorLevel 1
   Abort
   done:
+FunctionEnd
+
+Function LockDesktop
+  System::Call 'kernel32::CreateMutexExW(p 0, w "Local\JesseAI.Desktop", i 0, i 0x00100001) p.r4'
+  ${If} $4 != 0
+    System::Call 'kernel32::WaitForSingleObject(p r4, i 1000) i.r3'
+    ${If} $3 == 0
+    ${OrIf} $3 == 128
+      StrCpy $DesktopLock $4
+      Return
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r4)'
+  ${EndIf}
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Jesse AI of een andere installatie is nog bezig. Sluit Jesse AI af en probeer de installatie opnieuw." /SD IDOK
+  SetErrorLevel 1
+  Quit
 FunctionEnd
 
 Function EnsureWebView
@@ -109,6 +127,8 @@ FunctionEnd
 
 Section "Jesse AI"
   SetShellVarContext current
+  Call LockDesktop
+  Call RequireClosedApp
   Call EnsureWebView
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}/*"
@@ -128,6 +148,8 @@ Section "Jesse AI"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Verwijder Jesse AI.exe$\"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  System::Call 'kernel32::ReleaseMutex(p $DesktopLock)'
+  System::Call 'kernel32::CloseHandle(p $DesktopLock)'
 SectionEnd
 
 Function .onInstSuccess

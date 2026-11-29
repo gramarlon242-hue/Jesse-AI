@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.7.2 blokkeerde de verpakte 0.7.1-launcher in Wine wanneer het oude Windows-signaal nog openstond. De verpakte 0.7.2-launcher startte onder dezelfde omstandigheden de werkruimte. De installer werkte 0.7.1 bij met behoud van lokale gegevens en startte de nieuwe launcher automatisch. Windows-tests bevestigden opnieuw openen tijdens afsluiten, reactiveren vanuit het systeemvak en de backend opnieuw starten na afsluiten. Tweeëntwintig Python-tests slaagden.
+
 Voor 0.7.1 werkte de installer versie 0.7.0 bij in Wine. De geïnstalleerde backend berekende de som uit de schermafbeelding exact en controleerde dezelfde uitkomst op twee vervolgvragen. Een nagebootste Chrome-aanroep bevestigde dat ‘open het op Google’ naar de eerder geopende Roblox-site verwees. Het lokale Qwen3.5-4B-model gebruikte de naam uit het vorige bericht en gaf bij een andere vraag een Nederlandse uitleg met taal- en inhoudsfouten. Qwen3.5-0.8B Vision herkende een rode PNG-bijlage. Tweeëntwintig Python-tests slaagden.
 
 Voor 0.7.0 wachtte de installer in Wine op het oude proces, werkte hij versie 0.6.9 bij en opende hij automatisch het nieuwe Jesse-proces. Chromium controleerde de herstartknop, de herstelstatus bij een mislukte controle en het bewaren van het geopende gesprek. De geïnstalleerde Windows-backend doorliep de vier chatberichten uit de schermafbeelding en stuurde met een nagebootste Chrome-aanroep de officiële Roblox-zoekpagina aan. Twintig Python-tests en de Go-updatertests slaagden.
