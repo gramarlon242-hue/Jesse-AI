@@ -2,7 +2,7 @@
 
 ## Windows-desktopinstaller
 
-Voor 0.6.3 werkte de upgrade vanaf 0.5.0 in Wine met behoud van gebruikersgegevens. De installer verving de oude startscriptkopie, installeerde de beeldengine en de verpakte backend toonde versie 0.6.3 en gaf een lokaal chatantwoord. Chromium bevestigde dat de versie linksonder zichtbaar bleef in drie venstergroottes, ook bij scrollen door de navigatie.
+Voor 0.6.3 werkte de upgrade vanaf 0.5.0 in Wine met behoud van gebruikersgegevens. De installer verving de oude startscriptkopie, installeerde de beeldengine en de verpakte backend toonde versie 0.6.3 en gaf een lokaal chatantwoord. Chromium bevestigde dat de versie linksonder zichtbaar bleef in drie venstergroottes, ook bij scrollen door de navigatie. De chatopdracht ‘maak een foto van een kat’ leverde in Wine een echte PNG van 512×512 op met één generatiestap.
 
 Voor 0.6.2 werkte de installer in Wine bij vanaf 0.6.1 met behoud van gebruikersgegevens. Een taak via de geïnstalleerde backend controleerde een lokaal gedeeltelijk modelbestand met alle bytes aanwezig, gebruikte de meegeleverde beeldengine en bracht een echte PNG van 512×512 terug. Die integratietest gebruikte één generatiestap. Met de normale twaalf stappen schreef de engine ook een geldige PNG van 512×512 na circa zes minuten. De API-testwachttermijn van vijf minuten verliep voordat die tweede render klaar was. De officiële modelserver leverde een opgevraagd bytebereik en negen regressietests op Linux slaagden.
 
