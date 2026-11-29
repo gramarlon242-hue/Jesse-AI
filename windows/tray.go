@@ -119,7 +119,10 @@ func waitInTray(reopen windows.Handle) bool {
 	if window == 0 {
 		return false
 	}
-	icon, _, _ := user32.NewProc("LoadIconW").Call(0, 32512)
+	icon, _, _ := user32.NewProc("LoadIconW").Call(instance, 1)
+	if icon == 0 {
+		icon, _, _ = user32.NewProc("LoadIconW").Call(0, 32512)
+	}
 	data := notifyIcon{window: window, id: 1, flags: 7, callback: trayNotify, icon: icon}
 	data.size = uint32(unsafe.Sizeof(data))
 	copy(data.tip[:], windows.StringToUTF16("Jesse AI · lokale taken"))

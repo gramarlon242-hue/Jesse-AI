@@ -125,7 +125,7 @@ func main() {
 	for {
 		view := webview.NewWithOptions(webview.WebViewOptions{
 			DataPath: filepath.Join(root, "webview"), AutoFocus: true,
-			WindowOptions: webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true},
+			WindowOptions: webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true, IconId: 1},
 		})
 		if view == nil {
 			message("Jesse AI kon het venster niet openen. Installeer Microsoft Edge WebView2 Runtime via de website van Microsoft.")

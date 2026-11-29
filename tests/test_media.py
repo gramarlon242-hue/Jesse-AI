@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from jesse.chrome import open_chrome
 from jesse.computer import parse_command, perform
 from jesse.resources import IMAGE_MODEL, SD_MODEL, Resources
 from jesse.tools import execute
@@ -38,11 +39,23 @@ class ImageRouting(unittest.TestCase):
 
 
 class WindowsCommands(unittest.TestCase):
+    def test_web_address_is_passed_directly_to_chrome(self):
+        path = Path("chrome.exe")
+        with patch("jesse.chrome.chrome_path", return_value=path), patch("jesse.chrome.subprocess.Popen") as launch:
+            open_chrome("https://www.roblox.com/")
+            self.assertEqual(launch.call_args.args[0], ["chrome.exe", "https://www.roblox.com/"])
+            with self.assertRaises(ValueError):
+                open_chrome("file:///C:/Windows")
+            self.assertEqual(launch.call_count, 1)
+        with patch("jesse.chrome.chrome_path", return_value=None):
+            with self.assertRaisesRegex(ValueError, "Google Chrome"):
+                open_chrome("https://www.roblox.com/")
+
     def test_roblox_is_opened_by_windows_without_model_inference(self):
-        with patch("jesse.computer.os.startfile", create=True) as start:
+        with patch("jesse.computer.open_chrome") as start:
             action = parse_command("ga naar roblox")
             self.assertEqual(action, ("website", "Roblox", "https://www.roblox.com/"))
-            self.assertEqual(perform(action, None), ("Windows heeft Roblox in je browser geopend.", None))
+            self.assertEqual(perform(action, None), ("Ik heb Roblox geopend in Google Chrome.", None))
             start.assert_called_once_with("https://www.roblox.com/")
         self.assertIsNone(parse_command("ga naar file:///C:/Windows"))
 
@@ -55,9 +68,10 @@ class WindowsCommands(unittest.TestCase):
             result, _ = perform(action, None)
             start.assert_called_once_with("roblox://placeId=107203649927250")
             self.assertIn("gevraagd", result)
-        with patch("jesse.computer.os.startfile", create=True, side_effect=[OSError, None]) as start:
+        with patch("jesse.computer.os.startfile", create=True, side_effect=OSError), \
+                patch("jesse.computer.open_chrome") as chrome:
             result, _ = perform(action, None)
-            self.assertEqual(start.call_args.args, ("https://www.roblox.com/games/107203649927250",))
+            chrome.assert_called_once_with("https://www.roblox.com/games/107203649927250")
             self.assertIn("Klik daar op Spelen", result)
 
     def test_unfamiliar_roblox_title_opens_search_and_other_games_are_not_intercepted(self):

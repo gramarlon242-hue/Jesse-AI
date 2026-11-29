@@ -28,16 +28,16 @@ class AppIntegrations(TestCase):
 
             try:
                 self.assertEqual(len(request()), 9)
-                with patch("jesse.apps.subprocess.Popen") as browser:
+                with patch("jesse.apps.open_chrome") as browser:
                     request({"id": "openhiggsfield"})
-                    self.assertEqual(browser.call_args.args[0][1:3], ["--browse", "https://openhiggsfield.ai/"])
+                    browser.assert_called_once_with("https://openhiggsfield.ai/")
                 with self.assertRaises(HTTPError) as failure:
                     request({"id": "caldiy", "action": "configure", "address": "file:///C:/data"})
                 self.assertEqual(failure.exception.code, 400)
                 request({"id": "caldiy", "action": "configure", "address": "http://localhost:3000"})
                 self.assertEqual(next(app for app in request() if app["id"] == "caldiy")["address"],
                                  "http://localhost:3000")
-                with patch("jesse.apps.os.startfile", create=True) as shell:
+                with patch("jesse.apps.open_chrome") as shell:
                     request({"id": "caldiy"})
                     shell.assert_called_once_with("http://localhost:3000")
                 request({"id": "caldiy", "action": "configure", "address": ""})

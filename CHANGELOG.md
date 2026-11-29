@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.6.9
+
+- Eigen Jesse-logo voor het venster, de taakbalk, de installer en Chat.
+- Websites openen in Google Chrome. Herkende Roblox-spellen starten in Roblox.
+- PNG- en JPEG-foto’s blijven zichtbaar in het gesprek. Jesse bekijkt ze met een aanvullend lokaal beeldmodel.
+- Drie bewegende bolletjes tonen dat Jesse leest of nadenkt. De chat krijgt ruimte voor een vollediger antwoord.
+
 ## 0.6.8
 
 - Jesse tekent zijn eigen titelbalk met slepen, minimaliseren, maximaliseren en sluiten.

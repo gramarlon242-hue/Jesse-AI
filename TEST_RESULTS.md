@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.6.9 werkte de upgrade vanaf 0.6.8 in Wine. Het geïnstalleerde programma bevatte het nieuwe Windows-pictogram. Het lokale Qwen3.5-beeldmodel beantwoordde de vraag naar de kleur van een rode foto in het Nederlands. Chromium bevestigde foto-bijlage zonder tekst, voorbeeld, drie bolletjes, antwoord en weergave na heropenen. Chrome werd geverifieerd met een nagebootste aanroep. Negentien Python-tests slaagden.
+
 Voor 0.6.8 werkte de upgrade vanaf 0.6.7 in Wine. Een Windows-venster zonder systeemcaption kon maximaliseren, herstellen en minimaliseren. Chromium controleerde de ingebouwde knoppen met een nagebootste vensterbridge, de compacte zijbalk en een echte PDF als chatresultaat. De geïnstalleerde backend stuurde het juiste Roblox-startverzoek voor ‘open steal a creature op roblox’ met een nagebootste Windows-aanroep. De opdracht ‘Kun je een afbeelding maken met prompt: a photograph of a ginger cat’ leverde een echte 384×384-PNG op in Chat in circa 58 seconden, met de modelbestanden al lokaal. Er waren geen automatische schermwissels. Het volledige WebView2-venster is nog niet op fysieke Windows-hardware getest. Achttien Python-tests slaagden.
 
 Voor 0.6.7 werkte de upgrade vanaf 0.6.6 in Wine. De geïnstalleerde backend routeerde ‘ga naar roblox en speel steal a creature’ zonder taalmodel. Met een nagebootste Windows-aanroep controleerden we het Roblox-startverzoek en de officiële spelpagina als terugval. Roblox bevestigde de titel en het plaatsnummer via zijn openbare API. Achttien Python-tests slaagden.

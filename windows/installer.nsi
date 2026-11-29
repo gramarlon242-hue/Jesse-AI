@@ -21,6 +21,8 @@ VIAddVersionKey /LANG=1043 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1043 "LegalCopyright" "Jesse AI"
 
 !define MUI_ABORTWARNING
+!define MUI_ICON "jesse.ico"
+!define MUI_UNICON "jesse.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\JesseAI.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Jesse AI openen"
 !insertmacro MUI_PAGE_WELCOME

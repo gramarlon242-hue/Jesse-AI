@@ -6,19 +6,20 @@
   <meta name="jesse-token" content="__LOCAL_TOKEN__">
   <meta name="jesse-background" content="__BACKGROUND__">
   <title>Jesse AI</title>
+  <link rel="icon" href="/logo.png" type="image/png">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
   <script src="/workspace.js" defer></script>
 </head>
 <body>
   <header id="window-bar" class="window-bar" hidden>
-    <div id="window-drag" class="window-drag"><span aria-hidden="true">✳</span> Jesse AI</div>
+    <div id="window-drag" class="window-drag"><img src="/logo.png" alt=""> Jesse AI</div>
     <button type="button" data-window-action="minimize" aria-label="Minimaliseren" title="Minimaliseren">−</button>
     <button type="button" data-window-action="toggle-maximize" aria-label="Maximaliseren" title="Maximaliseren">□</button>
     <button type="button" data-window-action="close" aria-label="Sluiten" title="Sluiten">×</button>
   </header>
   <aside class="rail">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><div>Jesse AI<small>Persoonlijke werkruimte</small></div></div>
+    <div class="brand"><img class="brand-mark" src="/logo.png" alt=""><div>Jesse AI<small>Persoonlijke werkruimte</small></div></div>
     <button type="button" class="new" id="new-chat"><span aria-hidden="true">＋</span> Nieuw gesprek</button>
     <nav aria-label="Werkruimte">
       <button class="nav current" data-view="chat"><span aria-hidden="true">◫</span> Chat</button>
@@ -125,7 +126,7 @@
       <h1>Browser</h1><p class="lede">Lees publieke webpagina’s in Jesse.</p>
       <form id="browser-form" class="panel stack">
         <label for="browser-address">Webadres</label><input id="browser-address" placeholder="https://example.com" required maxlength="2048">
-        <div class="button-row"><button type="submit" class="primary">Lezen</button><button id="browser-interactive" data-plugins hidden type="button" class="subtle">Interactief openen</button><button id="browser-back" type="button" class="subtle" disabled>Terug</button><button id="browser-summary" type="button" class="subtle" disabled>Samenvatten in chat</button></div>
+        <div class="button-row"><button type="submit" class="primary">Lezen</button><button id="browser-interactive" data-desktop hidden type="button" class="subtle">Openen in Chrome</button><button id="browser-back" type="button" class="subtle" disabled>Terug</button><button id="browser-summary" type="button" class="subtle" disabled>Samenvatten in chat</button></div>
       </form>
       <div class="list" id="browser-page" aria-live="polite"></div>
     </section>

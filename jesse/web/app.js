@@ -249,9 +249,9 @@ function artifact(name) {
     }));
   }
   artifactUrls.get(name).then((url) => {
-    if (name.endsWith(".png")) {
+    if (/\.(?:png|jpg)$/.test(name)) {
       const image = element("img");
-      image.alt = "Afbeelding in Jesse";
+      image.alt = name.includes("-input.") ? "Jouw foto" : "Afbeelding van Jesse";
       image.src = url;
       wrap.append(image);
     } else if (name.endsWith(".wav")) {
@@ -282,12 +282,35 @@ function message(row) {
   return block;
 }
 
+function renderTyping() {
+  const watch = state.watch;
+  const pending = state.sendingConversation === state.conversation || (watch && !watch.complete && !watch.text);
+  const existing = $("#typing");
+  if (!pending) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+  const indicator = element("div", undefined, "typing");
+  indicator.id = "typing";
+  indicator.setAttribute("role", "status");
+  indicator.setAttribute("aria-label", "Jesse leest of denkt na");
+  for (let i = 0; i < 3; i++) {
+    const dot = element("span");
+    dot.setAttribute("aria-hidden", "true");
+    indicator.append(dot);
+  }
+  $("#messages").append(indicator);
+  scrollChat();
+}
+
 function renderMessages() {
   const messages = $("#messages");
   if (!state.history.length) {
     const empty = element("div", undefined, "empty");
-    const emblem = element("span", "✳", "emblem");
-    emblem.setAttribute("aria-hidden", "true");
+    const emblem = element("img", undefined, "emblem");
+    emblem.src = "/logo.png";
+    emblem.alt = "";
     const suggestions = element("div", undefined, "suggestions");
     for (const [title, prompt] of [
       ["Schrijf een projectplan", "Maak een downloadbaar document met een projectplan voor mijn nieuwe website."],
@@ -299,6 +322,7 @@ function renderMessages() {
     empty.append(emblem, element("h1", "Waar wil je aan werken?"),
       element("p", "Geef Jesse een opdracht of voeg een bestand toe om samen te bekijken.", "lede"), suggestions);
     messages.replaceChildren(empty);
+    renderTyping();
     return;
   }
   messages.replaceChildren(...state.history.map(message));
@@ -307,6 +331,7 @@ function renderMessages() {
     partial.id = "partial";
     messages.append(partial);
   }
+  renderTyping();
   scrollChat();
 }
 
@@ -402,9 +427,8 @@ function renderLive(task, steps = state.watch?.steps || [], stage = state.watch?
   }
   const progressText = state.watch?.id === task?.id && active.has(task?.state) ? state.watch.progress : "";
   const inline = $("#chat-tool-status");
-  const inlineText = state.session?.desktop && task?.tool && active.has(task.state)
-    ? progressText || (task.state === "paused" ? "Gepauzeerd" : labels[task.tool] + " · " + states[task.state])
-    : "";
+  const inlineText = state.session?.desktop && active.has(task?.state)
+    ? progressText || (task.tool ? labels[task.tool] + " · " + states[task.state] : "") : "";
   if (inline.textContent !== inlineText) inline.textContent = inlineText;
   inline.hidden = !inlineText;
   const signature = JSON.stringify([task?.id, task?.state, task?.detail, task?.model, task?.tool, steps, stage, progressText]);
@@ -494,6 +518,7 @@ async function applyEvent(stream, event) {
   const {kind, value} = event;
   if (kind === "delta") {
     stream.text += value;
+    renderTyping();
     let partial = $("#partial");
     if (!partial) {
       partial = message({role: "assistant", text: ""});
@@ -533,6 +558,7 @@ async function applyEvent(stream, event) {
 async function watch(id, replay = false) {
   const stream = {id, after: 0, text: "", steps: [], stage: 0, progress: "", complete: false, yielded: false, replay};
   state.watch = stream;
+  renderTyping();
   try {
     while (state.watch === stream) {
       const {task, events} = await api("/api/activity?id=" + id + "&after=" + stream.after);
@@ -561,7 +587,11 @@ async function watch(id, replay = false) {
       await wait(125);
     }
   } catch (error) {
-    if (state.watch === stream) showError(error);
+    if (state.watch === stream) {
+      stream.complete = true;
+      renderTyping();
+      showError(error);
+    }
   }
 }
 
@@ -571,6 +601,8 @@ async function submitTask(prompt, tool = null, options = {}) {
   $("#send").disabled = true;
   showError();
   const conversation = state.conversation;
+  state.sendingConversation = conversation;
+  renderTyping();
   try {
     const data = await api("/api/tasks", "POST", {
       conversation, prompt, tool, mode: $("#mode").value,
@@ -579,7 +611,7 @@ async function submitTask(prompt, tool = null, options = {}) {
       project: state.project,
     });
     if (state.conversation === conversation) {
-      state.history.push({role: "user", text: prompt.trim()});
+      state.history.push({role: "user", text: data.prompt, artifact: data.image});
       state.watch = null;
       renderMessages();
       if (!tool) {
@@ -590,6 +622,8 @@ async function submitTask(prompt, tool = null, options = {}) {
     }
     await refreshSession();
   } finally {
+    state.sendingConversation = null;
+    renderTyping();
     state.loading = false;
     renderSetup();
   }
@@ -597,6 +631,9 @@ async function submitTask(prompt, tool = null, options = {}) {
 
 function clearAttachment() {
   state.attachment = null;
+  if (state.attachmentPreview) URL.revokeObjectURL(state.attachmentPreview);
+  state.attachmentPreview = null;
+  $("#prompt").required = true;
   $("#attachment").value = "";
   $("#attachment-name").hidden = true;
   $("#attachment-name").replaceChildren();
@@ -625,11 +662,26 @@ async function encodeAttachment(file) {
 }
 
 async function attach(file) {
-  if (!file) return;
-  state.attachment = await encodeAttachment(file);
+  if (!file) {
+    clearAttachment();
+    return;
+  }
+  const upload = await encodeAttachment(file);
+  if ($("#attachment").files[0] !== file) return;
+  if (state.attachmentPreview) URL.revokeObjectURL(state.attachmentPreview);
+  state.attachmentPreview = null;
+  state.attachment = upload;
+  const image = upload.type.startsWith("image/");
+  $("#prompt").required = !image;
   const line = $("#attachment-name");
   line.hidden = false;
   line.replaceChildren(document.createTextNode(file.name + " "), button("Verwijderen", clearAttachment));
+  if (image) {
+    const preview = element("img", undefined, "attachment-preview");
+    preview.alt = "Voorbeeld van je foto";
+    preview.src = state.attachmentPreview = URL.createObjectURL(file);
+    line.prepend(preview);
+  }
 }
 
 function clearNote() {

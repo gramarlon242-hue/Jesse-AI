@@ -2,12 +2,11 @@
 
 import os
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .providers import NO_CONSOLE
+from .chrome import open_chrome
 
 
 @dataclass(frozen=True)
@@ -111,25 +110,23 @@ def save_address(store, key, value):
         store.write("INSERT OR REPLACE INTO settings VALUES(?,?)", "app:" + key, app_address(value))
 
 
-def open_app(store, launcher, key, action="open"):
+def open_app(store, key, action="open"):
     if not isinstance(key, str) or key not in APPS:
         raise ValueError("Onbekende app.")
     app = APPS[key]
     try:
         if action in ("guide", "source"):
-            os.startfile(getattr(app, action))
+            open_chrome(getattr(app, action))
             return
         if action != "open":
             raise ValueError("Onbekende appactie.")
         address = configured(store, key)
         if address:
-            os.startfile(app_address(address))
+            open_chrome(app_address(address))
         elif app.desktop and (shortcut := shortcuts().get(key)):
             os.startfile(str(shortcut))
-        elif app.web and launcher:
-            subprocess.Popen([launcher, "--browse", app.web, "browser"], creationflags=NO_CONSOLE)
         elif app.web:
-            os.startfile(app.web)
+            open_chrome(app.web)
         elif app.desktop:
             raise ValueError(f"Installeer {app.name} via Apps. Jesse opent de app zodra deze in het Startmenu staat.")
         else:

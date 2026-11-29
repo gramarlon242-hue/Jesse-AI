@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from .apps import ALIASES, APPS
+from .chrome import open_chrome
 
 
 PROGRAMS = {
@@ -105,15 +106,15 @@ def perform(action, target):
             try:
                 os.startfile(f"roblox://placeId={value}")
             except OSError:
-                os.startfile(f"https://www.roblox.com/games/{value}")
+                open_chrome(f"https://www.roblox.com/games/{value}")
                 return f"Ik heb de Roblox-pagina van {label} geopend. Klik daar op Spelen.", None
             return f"Ik heb Roblox gevraagd om {label} te starten.", None
         if kind == "roblox_search":
-            os.startfile(value)
+            open_chrome(value)
             return f"Ik heb de Roblox-zoekresultaten voor ‘{label}’ geopend.", None
         if kind == "website":
-            os.startfile(value)
-            return f"Windows heeft {label} in je browser geopend.", None
+            open_chrome(value)
+            return f"Ik heb {label} geopend in Google Chrome.", None
         root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         if kind == "program":
             app = root / ("explorer.exe" if value == "explorer.exe" else "System32/" + value)
@@ -125,6 +126,8 @@ def perform(action, target):
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except PermissionError:
             os.startfile(command[0] if kind == "program" else value)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
     except OSError as exc:
         raise RuntimeError(f"Windows kon {label} niet openen.") from exc
     return f"Windows heeft {label} geopend.", None

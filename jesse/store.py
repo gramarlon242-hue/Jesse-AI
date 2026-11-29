@@ -101,7 +101,7 @@ class Store:
     def status(self, task, state, detail=None):
         self.write("UPDATE tasks SET state=?,detail=?,updated=? WHERE id=?", state, detail, now(), task)
 
-    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None):
+    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None, image=None):
         stamp = now()
         with self.connect() as db:
             if schedule:
@@ -114,8 +114,8 @@ class Store:
                 "INSERT INTO conversations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
                 (conversation, prompt.splitlines()[0][:65], stamp),
             )
-            db.execute("INSERT INTO messages(conversation,role,text) VALUES(?,'user',?)",
-                       (conversation, prompt))
+            db.execute("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'user',?,?)",
+                       (conversation, prompt, image))
             db.execute(
                 "INSERT INTO tasks(id,conversation,prompt,tool,state,created,updated) VALUES(?,?,?,?,'queued',?,?)",
                 (task, conversation, prompt, tool, stamp, stamp),
@@ -137,7 +137,8 @@ class Store:
     def delete(self, conversation):
         with self.connect() as db:
             artifacts = [row[0] for row in db.execute(
-                "SELECT artifact FROM tasks WHERE conversation=? AND artifact IS NOT NULL", (conversation,),
+                "SELECT artifact FROM tasks WHERE conversation=? AND artifact IS NOT NULL UNION "
+                "SELECT artifact FROM messages WHERE conversation=? AND artifact IS NOT NULL", (conversation, conversation),
             )]
             db.execute("DELETE FROM conversations WHERE id=?", (conversation,))
         return artifacts

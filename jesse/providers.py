@@ -90,18 +90,23 @@ def hardware(root):
 
 
 class Models:
-    def __init__(self, llama_port, system, managed=None):
+    def __init__(self, llama_port, system, managed=None, vision_setup=None):
         self.llama = f"http://127.0.0.1:{llama_port}" if llama_port else None
         self.system = system
         self.managed = managed
+        self.vision_setup = vision_setup
 
     def catalog(self):
         if self.managed:
             endpoint = self.managed.connection()
-            if not endpoint:
-                return []
-            _, _, name, size = endpoint
-            return [{"name": name, "size": size, "source": "Jesse lokaal", "vision": False}]
+            result = []
+            if endpoint:
+                _, _, name, size = endpoint
+                result.append({"name": name, "size": size, "source": "Jesse lokaal", "vision": False})
+            if self.vision_setup and (endpoint := self.vision_setup.connection()):
+                _, _, name, size = endpoint
+                result.append({"name": name, "size": size, "source": "Jesse lokaal", "vision": True})
+            return result
         try:
             rows = read_json(OLLAMA, "/api/tags", timeout=2)["models"]
             result = [
@@ -127,7 +132,7 @@ class Models:
         return result
 
     def candidates(self, mode, vision=False):
-        rows = [m for m in self.catalog() if not vision or m["vision"]]
+        rows = [m for m in self.catalog() if (m["vision"] if vision else not self.managed or not m["vision"])]
         ram = self.system["ram_bytes"]
         if ram:
             # Leave room for the operating system, KV cache, and runtime buffers.
@@ -167,7 +172,8 @@ class Models:
         else:
             base, headers = self.llama, None
             if model["source"] == "Jesse lokaal":
-                connection = self.managed.connection()
+                setup = self.vision_setup if model["vision"] else self.managed
+                connection = setup.connection()
                 if not connection:
                     raise RuntimeError("Jesses lokale model is nog niet beschikbaar.")
                 base, headers, _, _ = connection
@@ -178,6 +184,20 @@ class Models:
             }
             if structured:
                 payload["response_format"] = {"type": "json_object"}
+            elif model["source"] == "Jesse lokaal":
+                payload["repeat_penalty"] = 1.12
+            if model["vision"]:
+                payload["temperature"] = 0.35
+                payload["repeat_penalty"] = 1.16
+                payload["chat_template_kwargs"] = {"enable_thinking": False}
+                payload["messages"] = [
+                    {"role": m["role"], "content": [{"type": "text", "text": m["content"]}, *(
+                        {"type": "image_url", "image_url": {
+                            "url": "data:image/" + ("jpeg" if raw.startswith("/9j/") else "png") + ";base64," + raw,
+                        }}
+                        for raw in m["images"]
+                    )]} if m.get("images") else m for m in messages
+                ]
             with request(base, "/v1/chat/completions", payload, timeout=120, headers=headers) as response:
                 for line in response:
                     if not line.startswith(b"data: "):

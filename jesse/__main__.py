@@ -24,11 +24,12 @@ from urllib.parse import parse_qs, urlsplit
 from .browser import read_page, website
 from .app_installs import AppInstallations
 from .apps import app_catalog, open_app, save_address
+from .chrome import open_chrome
 from .computer import automate
 from . import __version__
 from .desktop_setup import DesktopSetup
 from .documents import FORMATS
-from .engine import Engine
+from .engine import Engine, attachment_image
 from .memory import notes_search
 from .providers import Models, NO_CONSOLE, hardware
 from .resources import Resources
@@ -39,9 +40,9 @@ from .workspace import BACKUP, Workspace
 
 
 WEB = Path(__file__).with_name("web")
-MEDIA = {**FORMATS, "png": "image/png", "wav": "audio/wav", "mp4": "video/mp4",
+MEDIA = {**FORMATS, "png": "image/png", "jpg": "image/jpeg", "wav": "audio/wav", "mp4": "video/mp4",
          "zip": "application/zip", "txt": "text/plain; charset=utf-8"}
-ARTIFACT = re.compile(r"[0-9a-f]{32}\.(" + "|".join(MEDIA) + ")")
+ARTIFACT = re.compile(r"[0-9a-f]{32}(?:\.(" + "|".join(MEDIA) + r")|-input\.(?:png|jpg))")
 
 
 class DataDirectoryInUse(OSError):
@@ -73,11 +74,12 @@ class App(ThreadingHTTPServer):
         self.resources = Resources(data, local_runtime)
         gpu = self.resources.executable("vulkan") if self.desktop and self.setting("vulkan") else None
         self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None) if local_runtime else None
-        self.models = Models(llama_port, self.hardware, self.setup)
+        self.vision_setup = DesktopSetup(self.hardware, local_runtime, data, vision=True) if local_runtime else None
+        self.models = Models(llama_port, self.hardware, self.setup, self.vision_setup)
         self.plugins = data / "plugins"
         self.plugins.mkdir(exist_ok=True)
         self.launcher = os.environ.get("JESSE_DESKTOP_EXECUTABLE") if self.desktop else None
-        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.launcher)
+        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources)
         self.workspace = Workspace(self.store, self.engine, data)
 
     def setting(self, key):
@@ -91,6 +93,8 @@ class App(ThreadingHTTPServer):
                 expire_clipboard()
             if getattr(self, "setup", None):
                 self.setup.close()
+            if getattr(self, "vision_setup", None):
+                self.vision_setup.close()
         finally:
             super().server_close()
 
@@ -137,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403, {"error": "Ongeldige herkomst."})
             return
         path, query = urlsplit(self.path).path, parse_qs(urlsplit(self.path).query)
-        if self.command == "GET" and path in {"/", "/app.js", "/workspace.js", "/style.css"}:
+        if self.command == "GET" and path in {"/", "/app.js", "/workspace.js", "/style.css", "/logo.png"}:
             file = WEB / ("index.html" if path == "/" else path[1:])
             body = file.read_bytes()
             if path == "/":
@@ -225,7 +229,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         elif path.startswith("/api/file/"):
             name = path.rsplit("/", 1)[-1]
-            if not ARTIFACT.fullmatch(name) or not store.query("SELECT id FROM tasks WHERE artifact=?", name):
+            if not ARTIFACT.fullmatch(name) or not store.query(
+                "SELECT artifact FROM tasks WHERE artifact=? UNION SELECT artifact FROM messages WHERE artifact=?",
+                name, name,
+            ):
                 self.send(404, {"error": "Bestand niet gevonden."})
                 return
             file = self.server.folder / name
@@ -264,12 +271,16 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Verwacht een JSON-object.")
         engine = self.server.engine
         if path == "/api/tasks":
-            prompt, conversation = clean(body.get("prompt"), 12000), key(body.get("conversation"))
+            conversation = key(body.get("conversation"))
             tool, mode = body.get("tool"), body.get("mode", "auto")
             if (tool is not None and (not isinstance(tool, str) or tool not in TOOLS)
                     or mode not in ("fast", "balanced", "auto", "quality")):
                 raise ValueError("Ongeldige tool of prestatiemodus.")
             upload = read_attachment(body.get("attachment"))
+            raw_prompt = body.get("prompt")
+            if not tool and attachment_image("", upload) and isinstance(raw_prompt, str) and not raw_prompt.strip():
+                raw_prompt = "Wat zie je op deze foto?"
+            prompt = clean(raw_prompt, 12000)
             if upload and tool and not (
                 tool in ("transcript", "workflow") and upload.get("demuxer")
                 or tool == "video" and upload["type"] in ("image/png", "image/jpeg")
@@ -282,7 +293,8 @@ class Handler(BaseHTTPRequestHandler):
             if project is not None and (type(project) is not int
                                         or not self.server.store.query("SELECT id FROM projects WHERE id=?", project)):
                 raise ValueError("Dit project is niet meer beschikbaar.")
-            self.send(202, {"id": engine.submit(conversation, prompt, tool, mode, upload, kind, project)})
+            task = engine.submit(conversation, prompt, tool, mode, upload, kind, project)
+            self.send(202, {"id": task, "image": attachment_image(task, upload), "prompt": prompt})
             return
         if path == "/api/control":
             task = body.get("id")
@@ -300,9 +312,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/browser":
             self.send(200, read_page(clean(body.get("url"), 2048)))
             return
-        elif path == "/api/browser-open" and self.server.launcher:
-            address = website(clean(body.get("url"), 2048))
-            subprocess.Popen([self.server.launcher, "--browse", address, "browser"], creationflags=NO_CONSOLE)
+        elif path == "/api/browser-open" and self.server.desktop:
+            open_chrome(website(clean(body.get("url"), 2048)))
         elif path == "/api/apps" and self.server.desktop:
             action = body.get("action", "open")
             if action == "configure":
@@ -310,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "install":
                 self.server.app_installs.start(body.get("id"))
             else:
-                open_app(self.server.store, self.server.launcher, body.get("id"), action)
+                open_app(self.server.store, body.get("id"), action)
         elif path == "/api/computer" and self.server.desktop:
             self.send(200, automate(body))
             return
@@ -397,7 +408,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Account bestaat niet meer.")
             account = row[0]
             action = body.get("action")
-            if action in ("open", "fill"):
+            if action == "open":
+                open_chrome(account["url"])
+            elif action == "fill":
                 if not self.server.launcher:
                     raise ValueError("De Jesse-browser is niet beschikbaar.")
                 fill = action == "fill"

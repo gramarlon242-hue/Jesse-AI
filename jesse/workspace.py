@@ -63,7 +63,8 @@ class Workspace:
             try:
                 with self.store.connect() as source:
                     source.backup(snapshot)
-                artifacts = snapshot.execute("SELECT DISTINCT artifact FROM tasks WHERE artifact IS NOT NULL").fetchall()
+                artifacts = snapshot.execute("SELECT artifact FROM tasks WHERE artifact IS NOT NULL UNION "
+                                             "SELECT artifact FROM messages WHERE artifact IS NOT NULL").fetchall()
             finally:
                 snapshot.close()
             destination = scratch / "snapshot.zip"
