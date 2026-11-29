@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.6.3
+
+- De actuele versie van Jesse AI staat altijd linksonder in het venster.
+- De Windows-installer laat oudere Jesse-snelkoppelingen naar de geïnstalleerde desktopapp doorverwijzen.
+- Een oude taakfout blijft bij die taak wanneer je van gesprek wisselt.
+
 ## 0.6.2
 
 - De Windows-installer bevat de Stable Diffusion-engine. Jesse gebruikt deze ook als er een andere beeldserver draait.

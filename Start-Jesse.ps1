@@ -1,4 +1,13 @@
 $ErrorActionPreference = 'Stop'
+$registration = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JesseAI' -ErrorAction SilentlyContinue
+if ($registration.InstallLocation) {
+    $desktopApp = Join-Path $registration.InstallLocation 'JesseAI.exe'
+    if (Test-Path -LiteralPath $desktopApp -PathType Leaf) {
+        Start-Process -FilePath $desktopApp -WorkingDirectory $registration.InstallLocation
+        return
+    }
+}
+
 $url = 'http://127.0.0.1:8765/'
 try {
     $null = Invoke-RestMethod 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2

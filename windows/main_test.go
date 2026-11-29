@@ -90,6 +90,10 @@ func TestPackagedBackend(t *testing.T) {
 	if err != nil || response.StatusCode != 200 || !strings.Contains(string(page), "setup-model") {
 		t.Fatalf("Unexpected local app response: %v (%d)", err, response.StatusCode)
 	}
+	if version := os.Getenv("JESSE_TEST_APP_VERSION"); version != "" &&
+		!strings.Contains(string(page), `id="app-version">Jesse AI v`+version+`</span>`) {
+		t.Fatalf("Installed workspace footer does not show version %s", version)
+	}
 	if model != "" {
 		checkLocalChat(t, client, address, page)
 	}

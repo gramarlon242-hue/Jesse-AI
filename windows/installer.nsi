@@ -110,6 +110,11 @@ Section "Jesse AI"
   Call EnsureWebView
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}/*"
+  ${If} ${FileExists} "$LOCALAPPDATA\JesseAI\app\Start-Jesse.ps1"
+    SetOutPath "$LOCALAPPDATA\JesseAI\app"
+    File /oname=Start-Jesse.ps1 "${LEGACY_LAUNCHER}"
+    SetOutPath "$INSTDIR"
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Verwijder Jesse AI.exe"
   CreateShortCut "$SMPROGRAMS\Jesse AI.lnk" "$INSTDIR\JesseAI.exe"
   CreateShortCut "$DESKTOP\Jesse AI.lnk" "$INSTDIR\JesseAI.exe"

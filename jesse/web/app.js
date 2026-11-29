@@ -405,6 +405,7 @@ async function refreshSession() {
 async function switchChat(id, taskId) {
   state.watch = null;
   hideCursor();
+  showError();
   state.conversation = id || crypto.randomUUID().replaceAll("-", "");
   state.history = [];
   clearAttachment();
@@ -502,7 +503,7 @@ async function watch(id, replay = false) {
       if (!active.has(task.state) && events.length < 200) {
         stream.complete = true;
         hideCursor();
-        if (task.detail && task.state !== "done") showError(new Error(task.detail));
+        if (!replay && task.detail && task.state !== "done") showError(new Error(task.detail));
         const history = await api("/api/history?id=" + task.conversation);
         if (state.watch !== stream) return;
         state.history = history;

@@ -101,6 +101,7 @@ func main() {
 	}
 	defer file.Close()
 	log.SetOutput(file)
+	log.Printf("%s %s", appName, appVersion)
 
 	executable, err := os.Executable()
 	if err != nil {

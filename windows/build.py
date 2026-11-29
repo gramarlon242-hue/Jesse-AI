@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -20,7 +21,7 @@ WEBVIEW_URL = (
     "9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe"
 )
 WEBVIEW_SHA256 = "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4"
-RELEASE = "0.6.2"
+RELEASE = runpy.run_path(str(HERE.parent / "jesse" / "__init__.py"))["__version__"]
 LLAMA_TAG = "b12845"
 LLAMA_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
 LLAMA_SHA256 = "0e6d18f59279131ba101d7ec8d6000cdf7bd8700a448874659a1808ed0b9c6a0"
@@ -159,6 +160,7 @@ def main():
             args.makensis, f"{option}DOUTPUT={staging / binary.name}",
             f"{option}DPAYLOAD={payload}", f"{option}DVERSION={RELEASE}",
             f"{option}DWEBVIEW={webview}",
+            f"{option}DLEGACY_LAUNCHER={HERE.parent / 'Start-Jesse.ps1'}",
             str(HERE / "installer.nsi"),
         ], check=True)
         (staging / binary.name).replace(binary)

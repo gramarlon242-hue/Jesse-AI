@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .browser import read_page, website
 from .computer import automate
+from . import __version__
 from .desktop_setup import DesktopSetup
 from .documents import FORMATS
 from .engine import Engine
@@ -138,6 +139,7 @@ class Handler(BaseHTTPRequestHandler):
             body = file.read_bytes()
             if path == "/":
                 body = body.replace(b"__LOCAL_TOKEN__", self.server.token.encode())
+                body = body.replace(b"__APP_VERSION__", __version__.encode("ascii"))
                 background = self.server.setting("background")
                 body = body.replace(b"__BACKGROUND__", b"enabled" if background else b"disabled")
             self.send(200, body, mimetypes.guess_type(file)[0] + "; charset=utf-8")
@@ -520,6 +522,7 @@ def lock_directory(data):
 
 def main():
     parser = argparse.ArgumentParser(description="Jesse AI · lokale assistent")
+    parser.add_argument("--version", action="version", version=f"Jesse AI {__version__}")
     default_data = (Path(os.environ["LOCALAPPDATA"]) / "JesseAI" / "data"
                     if "LOCALAPPDATA" in os.environ else Path.home() / ".local" / "share" / "jesse-ai")
     parser.add_argument("--data", type=Path, default=default_data)
