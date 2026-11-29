@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.6.6
+
+- Onduidelijke korte vervolgvragen krijgen een verduidelijkingsvraag in de Nederlandse chat.
+- Apps kan VoiceStudio, AppFlowy, OpenWhispr en Cap achter elkaar installeren en toont de status per app.
+
 ## 0.6.5
 
 - Apps-tabblad voor OpenHiggsfield, VoiceStudio, OpenSEO, AppFlowy, OpenWhispr, OpenProject, Cal.diy, Chatwoot en Cap.

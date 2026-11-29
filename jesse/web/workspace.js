@@ -5,10 +5,13 @@ const windowsWorkspace = (() => {
   let browsing = false;
   let windowsTarget;
   let resourceTimer;
+  let appTimer;
+  let installingApps = false;
 
   function view(name) {
     if (name === "projects") projects();
     if (name === "apps") void apps().catch(showError);
+    else clearTimeout(appTimer);
     if (name === "models") void resources().catch(showError);
     else clearTimeout(resourceTimer);
     if (name === "automations") void automations().catch(showError);
@@ -26,9 +29,17 @@ const windowsWorkspace = (() => {
         const label = app.address ? "Server openen" : app.installed ? "App openen" : "Webapp openen";
         actions.append(button(label, () => launch("open"), "primary"));
       }
+      if (app.desktop && !app.installed) {
+        const install = button("Installeren", () => installApp(app.id));
+        install.dataset.appInstall = "";
+        actions.append(install);
+      }
       actions.append(button(app.desktop ? "Downloadpagina" : "Handleiding", () => launch("guide")),
         button("Broncode", () => launch("source")));
       card.append(element("strong", app.name), element("p", app.description, "muted"), actions);
+      const status = element("p", undefined, "muted");
+      status.dataset.appInstallDetail = app.id;
+      card.append(status);
       if (app.configurable) {
         const details = element("details");
         details.open = !app.address && !app.installed && !app.web && !app.desktop;
@@ -52,6 +63,36 @@ const windowsWorkspace = (() => {
       }
       return card;
     }));
+    await showAppInstallStatus();
+  }
+
+  async function installApp(id) {
+    showError();
+    await api("/api/apps", "POST", {id, action: "install"});
+    installingApps = true;
+    await showAppInstallStatus();
+  }
+
+  async function showAppInstallStatus() {
+    clearTimeout(appTimer);
+    const info = await api("/api/app-installs");
+    if (state.view !== "apps") return;
+    const finished = installingApps && !info.running;
+    installingApps = info.running;
+    if (finished) {
+      await apps();
+      return;
+    }
+    $("#apps-install-all").disabled = info.running;
+    for (const control of document.querySelectorAll("[data-app-install]")) control.disabled = info.running;
+    for (const row of document.querySelectorAll("[data-app-install-detail]")) {
+      row.textContent = info.jobs[row.dataset.appInstallDetail]?.detail || "";
+    }
+    const results = Object.values(info.jobs);
+    $("#apps-install-status").textContent = info.running ? "Bezig met installeren. Laat Jesse open."
+      : results.some((job) => job.state === "failed") ? "Bekijk de status per app."
+      : results.length ? "Installaties afgerond." : "";
+    if (info.running) appTimer = setTimeout(() => void showAppInstallStatus().catch(showError), 1200);
   }
 
   function projectSet(id) {
@@ -338,5 +379,6 @@ const windowsWorkspace = (() => {
     await vault();
   });
   $("#windows-refresh").addEventListener("click", () => void windowsList().catch(showError));
+  $("#apps-install-all").addEventListener("click", () => void installApp("all").catch(showError));
   return {view};
 })();

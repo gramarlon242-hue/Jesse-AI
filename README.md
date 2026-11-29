@@ -4,7 +4,7 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/c84f9c2c93cefad9a9228c65bfec66e17bf74ff0/v0.6.5/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/4af0bbcfd910aacfd689844684005a1f22fd4fc3/v0.6.6/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
@@ -12,7 +12,7 @@ Linksonder zie je welke versie draait. Zie je bij een nieuwe afbeeldingsopdracht
 
 De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Vanaf 0.5.0 downloadt Jesse standaard het snelle Qwen2.5 0.5B-model van circa 490 MB. Als de download niet lukt, kan Jesse een eerder gedownload Qwen2.5 1.5B-model lokaal gebruiken. Na de download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/c84f9c2c93cefad9a9228c65bfec66e17bf74ff0/v0.6.5/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/4af0bbcfd910aacfd689844684005a1f22fd4fc3/v0.6.6/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
@@ -36,7 +36,7 @@ Onder **Modellen** kun je ook het optionele Vulkan-pakket inschakelen. Het profi
 
 - **Browser** heeft een leesweergave voor publieke webpagina’s en een interactief Windows-venster met een eigen profiel. Vanuit de leesweergave kun je een pagina als bron toevoegen aan de chat.
 - **Computer** kan via Windows UI Automation zichtbare knoppen en gewone tekstvelden inspecteren, aanklikken of invullen. Met **Windows-aanwijzer gebruiken** ingeschakeld beweegt Jesse de echte aanwijzer naar het gekozen element vóór uitvoering. Houd **Esc** ingedrukt tijdens de beweging om te annuleren. Zorg dat het doel zichtbaar is.
-- **Apps** opent OpenHiggsfield, OpenSEO, AppFlowy en Chatwoot in de Jesse-browser. VoiceStudio, AppFlowy, OpenWhispr en Cap kunnen worden geopend als ze in het Windows-Startmenu staan. Gebruik **Eigen server** om een installatie van bijvoorbeeld OpenProject of Cal.diy te koppelen. Test ook vanuit chat met ‘open higgsfield’ of ‘open chatwood’. Elke kaart linkt naar de broncode en de officiële installatie-informatie.
+- **Apps** opent OpenHiggsfield, OpenSEO, AppFlowy en Chatwoot in de Jesse-browser. Kies **Windows-apps installeren** om VoiceStudio, AppFlowy, OpenWhispr en Cap achter elkaar op te halen en te installeren. Houd Jesse open en bekijk de status per app. AppFlowy, OpenWhispr en Cap gebruiken Windows App Installer (WinGet). Gebruik **Eigen server** om een installatie van bijvoorbeeld OpenProject of Cal.diy te koppelen. Elke kaart linkt naar de broncode en de officiële installatie-informatie.
 - **Wachtwoordkluis** versleutelt geheimen voor het Windows-account. Je kunt een op voorhand toegestane invulactie expliciet starten en toestemming intrekken. Jesse dient het inlogformulier niet in.
 - **Video, Muziek en Transcriptie** leveren geanimeerde MP4, procedurele instrumentale WAV en echte Whisper-transcripten. Een MP4 kan ook een aangeleverde afbeelding gebruiken.
 - **Projecten en Workflows** groeperen gesprekken en combineren een PDF met een voice-over of transcriptie. **Geheugen** kan met het optionele Qwen-zoekmodel inhoudelijk in opgeslagen notities zoeken.

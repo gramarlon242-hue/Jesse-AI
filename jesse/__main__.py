@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .browser import read_page, website
+from .app_installs import AppInstallations
 from .apps import app_catalog, open_app, save_address
 from .computer import automate
 from . import __version__
@@ -68,6 +69,7 @@ class App(ThreadingHTTPServer):
         self.data = data
         self.hardware = hardware(data)
         self.desktop = desktop and os.name == "nt"
+        self.app_installs = AppInstallations(data)
         self.resources = Resources(data, local_runtime)
         gpu = self.resources.executable("vulkan") if self.desktop and self.setting("vulkan") else None
         self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None) if local_runtime else None
@@ -180,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif path == "/api/apps" and self.server.desktop:
             data = app_catalog(store)
+        elif path == "/api/app-installs" and self.server.desktop:
+            data = self.server.app_installs.status()
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
                     "checkpoints": [] if self.server.desktop else checkpoints(),
@@ -303,6 +307,8 @@ class Handler(BaseHTTPRequestHandler):
             action = body.get("action", "open")
             if action == "configure":
                 save_address(self.server.store, body.get("id"), body.get("address"))
+            elif action == "install":
+                self.server.app_installs.start(body.get("id"))
             else:
                 open_app(self.server.store, self.server.launcher, body.get("id"), action)
         elif path == "/api/computer" and self.server.desktop:

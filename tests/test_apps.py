@@ -52,3 +52,33 @@ class AppIntegrations(TestCase):
             action = parse_command(prompt)
             self.assertIsNotNone(action)
             self.assertEqual((action[0], action[2]), ("app", key))
+
+
+class AppInstallTests(TestCase):
+    def test_batch_skips_existing_apps_and_continues_after_an_install_error(self):
+        from jesse.app_installs import AppInstallations
+        import subprocess
+
+        with TemporaryDirectory() as folder:
+            installer = AppInstallations(Path(folder))
+            def step(key):
+                if key == "openwhispr":
+                    raise subprocess.CalledProcessError(5, "winget")
+            with patch("jesse.app_installs.shortcuts", return_value={"voicestudio": Path("VoiceStudio.lnk")}), \
+                    patch.object(installer, "install", side_effect=step) as install:
+                installer.run(("voicestudio", "appflowy", "openwhispr", "cap"))
+            self.assertEqual([call.args[0] for call in install.call_args_list], ["appflowy", "openwhispr", "cap"])
+            self.assertEqual(installer.status()["jobs"]["openwhispr"]["state"], "failed")
+            self.assertEqual(installer.status()["jobs"]["cap"]["state"], "done")
+            self.assertFalse(installer.status()["running"])
+
+    def test_manager_uses_fixed_winget_id(self):
+        from jesse.app_installs import AppInstallations
+
+        with TemporaryDirectory() as folder, patch("jesse.app_installs.shutil.which", return_value="winget.exe"), \
+                patch("jesse.app_installs.subprocess.run") as run:
+            AppInstallations(Path(folder)).install("cap")
+        command = run.call_args.args[0]
+        self.assertEqual(command[:7], ["winget.exe", "install", "--exact", "--id", "CapSoftware.Cap",
+                                       "--source", "winget"])
+        self.assertIn("--no-upgrade", command)
