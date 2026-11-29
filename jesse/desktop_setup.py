@@ -1,6 +1,5 @@
 """Provision and run the desktop app's own CPU language model."""
 
-import hashlib
 import logging
 import os
 import re
@@ -12,8 +11,8 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.request import Request, urlopen
 
+from .downloads import BLOCK, download_model, file_size, remaining_bytes, verified_file
 from .providers import NO_CONSOLE, read_json
 
 
@@ -40,7 +39,6 @@ LIGHT = Model(
     "9217f5db79a29953eb74d5343926648285ec7e67", 491400032,
     "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
 )
-BLOCK = 1024 * 1024
 
 
 class DesktopSetup:
@@ -104,7 +102,7 @@ class DesktopSetup:
                 try:
                     if not self.has_space(LIGHT):
                         raise RuntimeError("Er is onvoldoende vrije ruimte. Maak minstens 1 GB vrij en probeer opnieuw.")
-                    download_model(LIGHT, target, self.stopped, self.set_status)
+                    download_model(LIGHT, target, self.stopped, self.set_status, workers=4)
                 except (OSError, RuntimeError):
                     previous = self.directory / STANDARD.filename
                     if self.stopped.is_set() or not verified_file(previous, STANDARD):
@@ -134,7 +132,7 @@ class DesktopSetup:
         target = self.directory / model.filename
         if file_size(target) == model.size:
             return True
-        remaining = max(0, model.size - file_size(target.with_suffix(".part")))
+        remaining = remaining_bytes(target, model, parallel=True)
         return shutil.disk_usage(self.directory).free >= remaining + 250 * BLOCK
 
     def launch(self, target, runtime, device):
@@ -180,13 +178,6 @@ class DesktopSetup:
             raise RuntimeError("Het lokale model startte niet op tijd. Probeer opnieuw.")
 
 
-def file_size(path):
-    try:
-        return path.stat().st_size
-    except FileNotFoundError:
-        return 0
-
-
 def vulkan_available(runtime):
     try:
         result = subprocess.run([str(runtime), "--list-devices"], cwd=runtime.parent,
@@ -206,53 +197,3 @@ def stop_process(process):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
-
-
-def verified_file(path, model):
-    if file_size(path) != model.size:
-        return False
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest() == model.digest
-
-
-def download_model(model, target, stopped, status):
-    partial = target.with_suffix(".part")
-    offset = file_size(partial)
-    if offset == model.size and verified_file(partial, model):
-        partial.replace(target)
-        return
-    if offset >= model.size:
-        partial.unlink()
-        offset = 0
-    headers = {"Range": f"bytes={offset}-"} if offset else {}
-    last_report = 0.0
-    with urlopen(Request(model.url, headers=headers), timeout=30) as response:
-        if offset and response.status == 206:
-            expected = f"bytes {offset}-{model.size - 1}/{model.size}"
-            if response.headers.get("Content-Range") != expected:
-                raise RuntimeError("De hervatte modeldownload is ongeldig. Probeer de download opnieuw.")
-        elif response.status == 200:
-            offset = 0
-        elif response.status != 206 or response.headers.get("Content-Range") != f"bytes 0-{model.size - 1}/{model.size}":
-            raise RuntimeError("De modeldownload is onvolledig. Probeer opnieuw.")
-        with partial.open("ab" if offset else "wb") as output:
-            while not stopped.is_set() and offset < model.size:
-                block = response.read(min(BLOCK, model.size - offset))
-                if not block:
-                    raise RuntimeError("De modeldownload is onderbroken. Probeer opnieuw om verder te gaan.")
-                output.write(block)
-                offset += len(block)
-                now = time.monotonic()
-                if now - last_report >= 0.5:
-                    status("installing", f"Jesse downloadt zijn model · {offset * 100 // model.size}%")
-                    last_report = now
-        if not stopped.is_set() and response.read(1):
-            partial.unlink(missing_ok=True)
-            raise RuntimeError("De modeldownload heeft een onverwachte grootte.")
-    if stopped.is_set():
-        return
-    status("starting", "Jesse controleert het gedownloade model…")
-    if not verified_file(partial, model):
-        partial.unlink(missing_ok=True)
-        raise RuntimeError("De modeldownload kon niet worden geverifieerd. Probeer opnieuw.")
-    partial.replace(target)

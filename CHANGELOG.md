@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.6.1
+
+- Jesse downloadt het chatmodel in maximaal vier delen tegelijk. De app toont snelheid en geschatte resterende tijd.
+- Bij hervatten blijven het bestaande gedeeltelijke bestand en eerder ontvangen delen beschikbaar.
+
 ## 0.6.0
 
 - Browser, Windows UI Automation met markering en een DPAPI-wachtwoordkluis.

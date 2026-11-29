@@ -4,13 +4,13 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/123f2a6026e9406f95d13a759df93c1b5007399a/v0.6.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/97d5ced911d8da6a84e3db2d97c7c303eff41f71/v0.6.1/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
 De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Vanaf 0.5.0 downloadt Jesse standaard het snelle Qwen2.5 0.5B-model van circa 490 MB. Als de download niet lukt, kan Jesse een eerder gedownload Qwen2.5 1.5B-model lokaal gebruiken. Na de download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/123f2a6026e9406f95d13a759df93c1b5007399a/v0.6.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/97d5ced911d8da6a84e3db2d97c7c303eff41f71/v0.6.1/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 

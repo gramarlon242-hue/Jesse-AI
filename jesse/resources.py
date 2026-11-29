@@ -8,7 +8,7 @@ from http.client import HTTPException
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
-from .desktop_setup import download_model, file_size, verified_file
+from .downloads import download_model, file_size, remaining_bytes, verified_file
 
 
 @dataclass(frozen=True)
@@ -138,13 +138,13 @@ class Resources:
             for asset in self.assets(name):
                 path = folder / asset.filename
                 if not verified_file(path, asset):
-                    remaining = asset.size - min(asset.size, file_size(path.with_suffix(".part")))
+                    remaining = remaining_bytes(path, asset)
                     if shutil.disk_usage(folder).free < remaining + 180 * 1024 ** 2:
                         raise RuntimeError("Er is onvoldoende ruimte voor dit mediapakket.")
                     if path.exists():
                         path.unlink()
                     download_model(asset, path, stop, lambda _, text: self.mark(
-                        name, "downloading", f"{asset.filename} · {text.rsplit(' · ', 1)[-1]}", stop,
+                        name, "downloading", f"{asset.filename} · {text.partition(' · ')[2] or text}", stop,
                     ))
                 if stop.is_set():
                     self.mark(name, "available", "Download gepauzeerd.", stop)
