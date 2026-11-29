@@ -235,7 +235,7 @@ func createBackendJob() (windows.Handle, error) {
 		return 0, err
 	}
 	jobLimits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	jobLimits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	jobLimits.BasicLimitInformation.LimitFlags = (windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK)
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&jobLimits)), uint32(unsafe.Sizeof(jobLimits))); err != nil {
 		windows.CloseHandle(job)

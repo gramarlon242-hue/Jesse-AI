@@ -64,7 +64,12 @@ class LocalApp(unittest.TestCase):
         self.page.locator("#send").click()
 
     def test_streams_real_model_response(self):
-        self.submit("What is the capital of France? Answer with the city name only.")
+        field = self.page.locator("#prompt")
+        field.fill("What is the capital of France?")
+        field.press("Shift+Enter")
+        expect(field).to_have_value("What is the capital of France?\n")
+        field.press_sequentially("Answer with the city name only.")
+        field.press("Enter")
         expect(self.page.locator(".message.assistant .content")).to_contain_text("Paris", timeout=45000)
         expect(self.page.locator("#live")).to_contain_text("Afgerond", timeout=45000)
         task = self.api("/api/session")["tasks"][0]

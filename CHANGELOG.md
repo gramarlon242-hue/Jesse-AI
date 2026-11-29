@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.5.0
+
+- Enter verstuurt een chatbericht. Shift+Enter voegt een nieuwe regel toe.
+- Qwen2.5 0.5B is het standaardmodel op Windows. Jesse stuurt minder oude gesprekscontext mee en toont antwoordtekst sneller zodra die binnenkomt.
+- De Windows-app kan ondersteunde programma’s, mappen en websites openen en een screenshot van het hoofdscherm maken.
+
 ## 0.4.0
 
 - Jesse start zijn eigen meegeleverde lokale taalmodelengine op Windows.

@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor versie 0.5.0 bevestigde Chromium dat Enter een bericht verstuurt en Shift+Enter een nieuwe regel invoegt. Bij drie gelijke CPU-tests met 96 uitvoertokens daalde de gemiddelde antwoordtijd van 3,26 naar 1,53 seconde. De meting gebruikte vier threads en een context van 4096 tokens. In Wine startte de verpakte app het snellere model, opende via chat Kladblok en leverde een geldige PNG-schermopname. De installatie over 0.4.0 behield bestaande gegevens.
+
 Voor versie 0.4.0 leverde de verpakte Windows-engine via Wine een echt chatantwoord met Qwen2.5 1.5B. Wine gebruikte daarbij de meegeleverde Microsoft C++-bibliotheken. In Chromium leverde dezelfde modelrevisie een Nederlandstalig antwoord en stopte Jesse zowel de appserver als de modelengine bij afsluiten. Een hervatte download vanaf de officiële modelopslag leverde de verwachte SHA-256 op. Het volledige appvenster moet nog op een Windows-pc worden gecontroleerd.
 
 Voor versie 0.3.0 accepteerden de Go-tests een correct ondertekende update en weigerden ze gemanipuleerde inhoud, ongeldige handtekeningen en downgrades. In Wine wachtte de stille installer op het einde van het doorgegeven proces en werkte versie 0.2.1 bij naar 0.3.0, met behoud van lokale bestanden.

@@ -1,5 +1,7 @@
 # Beveiliging
 
+Windows-computeracties verwerken alleen expliciete chatopdrachten. Jesse gebruikt een vaste lijst voor programma’s en mappen, aanvaardt alleen HTTP- en HTTPS-adressen voor het openen van websites en maakt een schermopname uitsluitend na een expliciete opdracht. De opname blijft lokaal en verschijnt als bestand in de chat.
+
 Vanaf de Windows-versie 0.3.0 controleert de desktop-launcher het publieke updatekanaal op GitHub. De launcher accepteert uitsluitend manifesten met een geldige Ed25519-handtekening, haalt het pakket op uit een onveranderlijke repositorycommit en controleert grootte en SHA-256 vóór de start van het installatiebestand. Updates worden alleen toegepast voor numeriek nieuwere versies. De updater verstuurt geen gesprekken of modelgegevens.
 
 Jesse is een lokale toepassing voor één vertrouwde Windows- of Linux-gebruiker. De HTTP-server bindt alleen aan IPv4-loopback. API-verzoeken gebruiken een sessietoken en een gecontroleerde Host- en Origin-header. Er is geen CORS-toegang voor andere websites. Model- en toolinhoud wordt als tekst weergegeven. HTML-downloads ontsnappen modeltekst en worden als bijlage verstuurd.

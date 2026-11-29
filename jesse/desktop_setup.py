@@ -46,9 +46,8 @@ class DesktopSetup:
     def __init__(self, hardware, runtime, data):
         self.runtime = runtime
         self.directory = data / "models"
-        self.ram_bytes = hardware["ram_bytes"]
         self.threads = max(1, min(hardware["threads"] or 1, 6))
-        self.model = LIGHT if self.ram_bytes and self.ram_bytes < 7 * 1024 ** 3 else STANDARD
+        self.model = LIGHT
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.process = None
@@ -96,15 +95,23 @@ class DesktopSetup:
             if not self.runtime.is_file():
                 raise RuntimeError("De lokale modelengine ontbreekt. Installeer de nieuwste versie van Jesse opnieuw.")
             self.directory.mkdir(parents=True, exist_ok=True)
-            if self.model == STANDARD and not self.has_space(STANDARD):
+            target = self.directory / LIGHT.filename
+            if not verified_file(target, LIGHT):
+                target.unlink(missing_ok=True)
+                try:
+                    if not self.has_space(LIGHT):
+                        raise RuntimeError("Er is onvoldoende vrije ruimte. Maak minstens 1 GB vrij en probeer opnieuw.")
+                    download_model(LIGHT, target, self.stopped, self.set_status)
+                except (OSError, RuntimeError):
+                    previous = self.directory / STANDARD.filename
+                    if self.stopped.is_set() or not verified_file(previous, STANDARD):
+                        raise
+                    with self.lock:
+                        self.model = STANDARD
+                    target = previous
+            if target.name == LIGHT.filename:
                 with self.lock:
                     self.model = LIGHT
-            if not self.has_space(self.model):
-                raise RuntimeError("Er is onvoldoende vrije ruimte. Maak minstens 1 GB vrij en probeer opnieuw.")
-            target = self.directory / self.model.filename
-            if not verified_file(target, self.model):
-                target.unlink(missing_ok=True)
-                download_model(self.model, target, self.stopped, self.set_status)
             if self.stopped.is_set():
                 return
             self.launch(target)

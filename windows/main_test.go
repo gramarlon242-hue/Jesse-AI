@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -33,7 +34,7 @@ func TestPackagedBackend(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer input.Close()
-		output, err := os.Create(filepath.Join(cache, "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
+		output, err := os.Create(filepath.Join(cache, "qwen2.5-0.5b-instruct-q4_k_m.gguf"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,25 +138,55 @@ func checkLocalChat(t *testing.T, client *http.Client, address string, page []by
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	var task struct{ ID string }
-	call("POST", "/api/tasks", `{"conversation":"f7aa07b41242496682cf2e7466a5bb33","prompt":"What is the capital of France? Answer with the city name only."}`, &task)
-	deadline = time.Now().Add(90 * time.Second)
-	for {
-		var activity struct {
-			Task struct{ State, Detail string }
+	sendTask := func(prompt string) (tool, model, artifact string) {
+		payload, err := json.Marshal(map[string]string{
+			"conversation": "f7aa07b41242496682cf2e7466a5bb33", "prompt": prompt,
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		call("GET", "/api/activity?id="+task.ID, "", &activity)
-		if activity.Task.State == "done" {
-			break
+		var task struct{ ID string }
+		call("POST", "/api/tasks", string(payload), &task)
+		deadline := time.Now().Add(90 * time.Second)
+		for {
+			var activity struct {
+				Task struct{ State, Detail, Tool, Model, Artifact string }
+			}
+			call("GET", "/api/activity?id="+task.ID, "", &activity)
+			if activity.Task.State == "done" {
+				return activity.Task.Tool, activity.Task.Model, activity.Task.Artifact
+			}
+			if activity.Task.State == "failed" || time.Now().After(deadline) {
+				t.Fatalf("Windows app task: %v", activity.Task)
+			}
+			time.Sleep(250 * time.Millisecond)
 		}
-		if activity.Task.State == "failed" || time.Now().After(deadline) {
-			t.Fatalf("Built-in model chat: %v", activity.Task)
-		}
-		time.Sleep(500 * time.Millisecond)
 	}
+	sendTask("What is the capital of France? Answer with the city name only.")
 	var messages []struct{ Role, Text string }
 	call("GET", "/api/history?id=f7aa07b41242496682cf2e7466a5bb33", "", &messages)
 	if len(messages) != 2 || messages[1].Role != "assistant" || !strings.Contains(messages[1].Text, "Paris") {
 		t.Fatalf("No expected answer from the local model: %v", messages)
+	}
+	if tool, model, _ := sendTask("Open Kladblok"); tool != "computer" || model != "" {
+		t.Fatal("Windows opening command was not routed directly")
+	}
+	tool, model, artifact := sendTask("Maak een screenshot")
+	if tool != "computer" || model != "" || !strings.HasSuffix(artifact, ".png") {
+		t.Fatal("Screenshot command did not produce a screenshot")
+	}
+	req, err := http.NewRequest("GET", address+"/api/file/"+artifact, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Jesse-Token", string(token[1]))
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	config, err := png.DecodeConfig(response.Body)
+	if err != nil || config.Width <= 0 || config.Height <= 0 {
+		t.Fatalf("Invalid PNG screenshot: %v", err)
 	}
 }

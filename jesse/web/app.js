@@ -9,7 +9,7 @@ const states = {
 };
 const labels = {
   chat: "Chat", activity: "Live Activity", files: "Bestanden", images: "Afbeeldingen",
-  audio: "Audio", documents: "Documenten", notes: "Geheugen", models: "Modellen",
+  audio: "Audio", documents: "Documenten", notes: "Geheugen", models: "Modellen", computer: "Computer",
 };
 const descriptions = {
   documents: "Maak een downloadbaar HTML-document dat je lokaal kunt openen.",
@@ -185,7 +185,7 @@ function artifact(name) {
   artifactUrls.get(name).then((url) => {
     if (name.endsWith(".png")) {
       const image = element("img");
-      image.alt = "Door Jesse gegenereerde afbeelding";
+      image.alt = "Afbeelding in Jesse";
       image.src = url;
       wrap.append(image);
     } else if (name.endsWith(".wav")) {
@@ -464,11 +464,11 @@ async function watch(id, replay = false) {
         if (state.watch !== stream) return;
         state.history = history;
         renderMessages();
-        if (task.tool && task.artifact) $("#result-" + task.tool).replaceChildren(artifact(task.artifact));
+        if (task.tool && task.artifact) $("#result-" + task.tool)?.replaceChildren(artifact(task.artifact));
         await refreshSession();
         return;
       }
-      await wait(260);
+      await wait(125);
     }
   } catch (error) {
     if (state.watch === stream) showError(error);
@@ -567,7 +567,7 @@ $("#chat-form").addEventListener("submit", (event) => {
   void submitTask($("#prompt").value).catch(showError);
 });
 $("#prompt").addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault();
     $("#chat-form").requestSubmit();
   }

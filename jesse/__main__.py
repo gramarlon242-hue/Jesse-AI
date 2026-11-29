@@ -55,7 +55,7 @@ class App(ThreadingHTTPServer):
         self.hardware = hardware(data)
         self.setup = DesktopSetup(self.hardware, local_runtime, data) if local_runtime else None
         self.models = Models(llama_port, self.hardware, self.setup)
-        self.engine = Engine(self.store, self.models, self.folder)
+        self.engine = Engine(self.store, self.models, self.folder, desktop and os.name == "nt")
 
     def server_close(self):
         try:

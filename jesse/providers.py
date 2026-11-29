@@ -144,12 +144,13 @@ class Models:
         rows.sort(key=lambda model: (not model["size"], model["size"] if mode == "fast" else -model["size"]))
         return rows
 
-    def stream(self, model, messages, *, structured=False):
+    def stream(self, model, messages, *, structured=False, max_tokens=None):
+        limit = max_tokens or (768 if structured else 2048)
         if model["source"] == "Ollama":
             payload = {
                 "model": model["name"], "messages": messages, "stream": True, "keep_alive": "3m",
                 "options": {"num_ctx": 8192, "temperature": 0.2 if structured else 0.6,
-                            "num_predict": 768 if structured else 2048},
+                            "num_predict": limit},
             }
             if structured:
                 payload["format"] = "json"
@@ -172,7 +173,7 @@ class Models:
                 base, headers, _, _ = connection
             payload = {
                 "model": model["name"], "messages": messages, "stream": True,
-                "max_tokens": 768 if structured else 2048,
+                "max_tokens": limit,
                 "temperature": 0.2 if structured else 0.6,
             }
             if structured:

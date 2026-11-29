@@ -4,13 +4,13 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/b88a6172337f8662250f4dd8c6ca52ddfc575615/v0.4.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/16270b92c23fc743e186f610b8b6c13d5771f349/v0.5.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
-De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. De eerste start haalt circa 1,1 GB aan modelgewichten op. Op pc's met minder geheugen of opslagruimte gebruikt Jesse een variant van circa 490 MB. Na die download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
+De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Vanaf 0.5.0 downloadt Jesse standaard het snelle Qwen2.5 0.5B-model van circa 490 MB. Als de download niet lukt, kan Jesse een eerder gedownload Qwen2.5 1.5B-model lokaal gebruiken. Na de download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/b88a6172337f8662250f4dd8c6ca52ddfc575615/v0.4.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/16270b92c23fc743e186f610b8b6c13d5771f349/v0.5.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
@@ -24,14 +24,15 @@ Start ComfyUI op `127.0.0.1:8188`. Gebruik bij de handmatige ComfyUI-installatie
 
 ## Gebruik
 
-- **Chat** streamt antwoorden van een lokaal taalmodel. Voeg TXT toe als bronmateriaal. Beeldinvoer via PNG en JPEG is beschikbaar bij het draaien vanuit broncode met een herkend Ollama-model met beeldinvoer.
+- **Chat** streamt antwoorden van een lokaal taalmodel. Verstuur met **Enter** of voeg een nieuwe regel toe met **Shift+Enter**. Voeg TXT toe als bronmateriaal. Beeldinvoer via PNG en JPEG is beschikbaar bij het draaien vanuit broncode met een herkend Ollama-model met beeldinvoer.
+- **Computeracties** werken rechtstreeks vanuit chat in de Windows-app. Je kunt bijvoorbeeld ‘Open Kladblok’, ‘Open Downloads’, ‘Open https://example.com’ en ‘Maak een screenshot’ sturen. Jesse toont de acties in zijn activiteitenpaneel en bewaart screenshots lokaal. Ondersteunde programma’s zijn Kladblok, Rekenmachine, Paint en Verkenner. De ondersteunde mappen zijn Bureaublad, Documenten en Downloads.
 - **Opdrachten** zoals “Maak een afbeelding van een rode vuurtoren bij zonsondergang” openen de juiste tab, vullen het veld in en brengen het resultaat terug naar de chat. Diezelfde tab kun je ook handmatig gebruiken.
 - Gebruik “Maak een afbeelding met prompt: …” om een beeldprompt letterlijk door te geven. Met een herkend lokaal beeldmodel kan Jesse een chatresultaat visueel vergelijken met de opdracht.
 - **Documenten** levert HTML-bestanden die je lokaal kunt openen. **Audio** maakt WAV-bestanden via een geïnstalleerde Windows-spraakstem. Op Linux gebruikt de audiotab FFmpeg met libflite en een Engelstalige stem.
 - Met **Live Activity** volg je taakstatus, gebruikte modellen en tools. Pauzeren houdt Jesse tegen bij het volgende uitvoeringspunt. Ollama en ComfyUI kunnen ondertussen werk afronden dat al naar de engine is gestuurd. Bij stoppen laat Jesse resultaten vallen. ComfyUI 0.46 of nieuwer ondersteunt het onderbreken van de betreffende generatie.
 - **Geheugen** bewaart bewerkbare notities en gesprekshistorie. De JSON-export bevat notities en gesprekken. De bijbehorende bestanden download je via **Bestanden**.
 
-De modelrouter gebruikt beschikbare lokale modellen die naar schatting in het werkgeheugen passen. **Snel** geeft kleinere modellen voorrang. **Gebalanceerd** geeft een model tot circa 4 GiB voorrang. **Automatisch** kiest eerst binnen een budget op basis van RAM en gedetecteerd VRAM. **Hoge kwaliteit** geeft het grootste passende model voorrang. Bij een modelstoring vóór het antwoorden probeert Jesse een volgende kandidaat. De beeldworkflow gebruikt 12 stappen voor Snel, 20 voor Gebalanceerd en Automatisch, en 30 voor Hoge kwaliteit.
+In de Windows-app bepaalt de prestatiemodus hoeveel tekst het lokale model kan genereren. Bij gebruik vanuit broncode bepaalt de instelling ook de volgorde van lokaal beschikbare modellen. De beeldworkflow gebruikt 12 stappen voor Snel, 20 voor Gebalanceerd en Automatisch, en 30 voor Hoge kwaliteit.
 
 ## Handmatig starten
 
