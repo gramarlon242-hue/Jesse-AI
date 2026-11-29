@@ -177,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
-                    "checkpoints": checkpoints(),
+                    "checkpoints": [] if self.server.desktop else checkpoints(),
                     "vulkan": self.server.setting("vulkan"),
                     "desktop_setup": self.server.setup.status() if self.server.setup else None}
         elif path == "/api/resources":

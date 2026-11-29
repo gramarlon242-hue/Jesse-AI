@@ -20,7 +20,7 @@ WEBVIEW_URL = (
     "9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe"
 )
 WEBVIEW_SHA256 = "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4"
-RELEASE = "0.6.1"
+RELEASE = "0.6.2"
 LLAMA_TAG = "b12845"
 LLAMA_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
 LLAMA_SHA256 = "0e6d18f59279131ba101d7ec8d6000cdf7bd8700a448874659a1808ed0b9c6a0"
@@ -31,6 +31,11 @@ CRT_URL = (
     "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/"
     f"{CRT_SHA256}/Microsoft.VC.14.53.CRT.Redist.X64.base.vsix"
 )
+SD_URL = (
+    "https://github.com/leejet/stable-diffusion.cpp/releases/download/"
+    "master-1158-b3319c0/sd-master-b3319c0-bin-win-cpu-x64.zip"
+)
+SD_SHA256 = "100ddf7399cdd90df16b1d257ff71febaad041583c05df673f6234c52994e74d"
 MODULES = {
     "github.com/jchv/go-webview2": "go-webview2",
     "github.com/jchv/go-winloader": "go-winloader",
@@ -59,6 +64,23 @@ def prepare_llama(source, crt, runtime):
         for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
             member, = (item for item in bundle.namelist() if item.endswith("/Microsoft.VC145.CRT/" + name))
             (runtime / name).write_bytes(bundle.read(member))
+
+
+def prepare_diffusion(source, payload):
+    engine = payload / "diffusion"
+    engine.mkdir()
+    with ZipFile(source) as bundle:
+        for name in bundle.namelist():
+            if "/" in name or "\\" in name:
+                continue
+            if name.endswith(".dll") or name == "sd-cli.exe":
+                bundle.extract(name, engine)
+            elif name.endswith(".txt"):
+                (payload / "licences" / ("diffusion-" + name)).write_bytes(bundle.read(name))
+    if not (engine / "sd-cli.exe").is_file():
+        raise RuntimeError("The bundled image generator is missing.")
+    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        shutil.copyfile(payload / "llama" / name, engine / name)
 
 
 def sha256(path):
@@ -102,6 +124,7 @@ def main():
     parser.add_argument("--llama-zip", type=Path)
     parser.add_argument("--llama-license", type=Path)
     parser.add_argument("--crt-zip", type=Path)
+    parser.add_argument("--diffusion-zip", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()
@@ -127,6 +150,8 @@ def main():
             "-o", str(payload / "JesseAI.exe"), ".",
         ], cwd=HERE, env={**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}, check=True)
         bundle_notices(args.go, payload / "licences")
+        diffusion = verified_download(staging / "diffusion.zip", SD_URL, SD_SHA256, args.diffusion_zip)
+        prepare_diffusion(diffusion, payload)
         verified_download(payload / "licences" / "llama.cpp.txt",
                           LLAMA_LICENSE_URL, LLAMA_LICENSE_SHA256, args.llama_license)
         option = "/" if os.name == "nt" else "-"

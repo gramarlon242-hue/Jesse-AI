@@ -37,6 +37,14 @@ def checkpoints():
         return []
 
 
+def comfy_checkpoint():
+    names = checkpoints()
+    configured = os.environ.get("JESSE_SD_CHECKPOINT")
+    if configured:
+        return configured if configured in names else None
+    return next((name for name in names if "v1-5-pruned-emaonly" in name.lower()), None)
+
+
 def execute(tool, text, task_id, folder, check, mode, *, kind="html", upload=None,
             resources=None, step=lambda _: None):
     if tool == "documents":
@@ -45,9 +53,10 @@ def execute(tool, text, task_id, folder, check, mode, *, kind="html", upload=Non
         write_document(target, text)
     elif tool == "images":
         target = folder / f"{task_id}.png"
-        if resources and (resources.ready("diffusion") or not checkpoints()
-                          and (os.name == "nt" or resources.executable("diffusion"))):
+        if resources and (os.name == "nt" or resources.ready("diffusion")
+                          or resources.executable("diffusion") and not comfy_checkpoint()):
             need(resources, "diffusion", check, step)
+            step("Afbeelding lokaal genereren")
             with TemporaryDirectory(dir=folder) as saved:
                 media.diffusion(resources, Path(saved), target, text, check, mode)
         else:
@@ -92,6 +101,8 @@ def need(resources, name, check, step):
         raise RuntimeError("De lokale media-engine is niet beschikbaar.")
     step("Mediapakket voorbereiden")
     resources.start(name)
+    previous = ""
+    next_report = 0
     while True:
         check()
         row = next(item for item in resources.status() if item["id"] == name)
@@ -99,6 +110,11 @@ def need(resources, name, check, step):
             return
         if row["state"] in ("failed", "available", "missing"):
             raise RuntimeError(row["detail"] or "Het mediapakket is niet beschikbaar.")
+        now = time.monotonic()
+        if now >= next_report and row["detail"] != previous:
+            previous = row["detail"]
+            step(previous)
+            next_report = now + 2
         time.sleep(0.6)
 
 
@@ -119,12 +135,9 @@ def package_workflow(target, workspace, text, check, step, narration):
 
 
 def generate_image(prompt, target, check, mode):
-    names = checkpoints()
-    model = os.environ.get("JESSE_SD_CHECKPOINT") or next(
-        (name for name in names if "v1-5-pruned-emaonly" in name.lower()), None,
-    )
-    if not model or model not in names:
-        raise RuntimeError("Start ComfyUI en installeer een compatibel SD 1.5-checkpoint. Zie README.")
+    model = comfy_checkpoint()
+    if not model:
+        raise RuntimeError("Er is geen lokale beeldengine beschikbaar in deze installatie.")
     steps = {"fast": 12, "balanced": 20, "auto": 20, "quality": 30}[mode]
     graph = {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": model}},

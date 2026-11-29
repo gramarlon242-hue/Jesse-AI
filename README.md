@@ -4,13 +4,13 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/97d5ced911d8da6a84e3db2d97c7c303eff41f71/v0.6.1/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/a16a13683b178e5d4cbfddbc3cfa601c156361ce/v0.6.2/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
 De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Vanaf 0.5.0 downloadt Jesse standaard het snelle Qwen2.5 0.5B-model van circa 490 MB. Als de download niet lukt, kan Jesse een eerder gedownload Qwen2.5 1.5B-model lokaal gebruiken. Na de download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/97d5ced911d8da6a84e3db2d97c7c303eff41f71/v0.6.1/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/a16a13683b178e5d4cbfddbc3cfa601c156361ce/v0.6.2/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
@@ -18,7 +18,7 @@ Wie de broncode rechtstreeks wil draaien kan `Installeren.cmd` blijven gebruiken
 
 ### Mediamodellen
 
-Open **Modellen → Mediapakketten** om de lokale engines te downloaden of te pauzeren. Jesse kan Windows-pakketten voor Stable Diffusion, Whisper, H.264-video en semantisch zoeken binnen de app beheren. De eerste beeldgeneratie kan het Stable Diffusion-model van circa 4,3 GB ophalen. Controleer de licentievoorwaarden voor je gebruik. [Stable Diffusion-modelkaart](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
+De Windows-installer bevat de beeldengine. Kies **Afbeelding genereren** of vraag in Chat om een afbeelding. Jesse haalt het Stable Diffusion-model van circa 4,3 GB bij de eerste opdracht automatisch op. Via **Modellen → Mediapakketten** kun je die download volgen, vooraf starten of pauzeren en hervatten. Daarna maakt Jesse afbeeldingen offline. Diezelfde app beheert ook de pakketten voor Whisper, H.264-video en semantisch zoeken. [Stable Diffusion-modelkaart](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
 
 Onder **Modellen** kun je ook het optionele Vulkan-pakket inschakelen. Het profiel wordt bij een volledige herstart toegepast. Jesse valt terug op CPU als er geen geschikte Vulkan-GPU is of de Vulkan-engine niet kan starten.
 
@@ -40,7 +40,7 @@ Onder **Modellen** kun je ook het optionele Vulkan-pakket inschakelen. Het profi
 - **Automatisering** bevat lokale geplande chatopdrachten en dagelijkse SQLite- en bestandsback-ups. Zet de achtergrondoptie aan om Jesse na het sluiten in het Windows-systeemvak te houden. Kies **Jesse AI afsluiten** in het systeemvak om de app volledig af te sluiten of een gereedstaande update toe te passen.
 - **Plugins** voert door jou gekozen WASI-modules uit in een sandbox met alleen tekstinvoer en tekstuitvoer. Geheugen en tijd worden begrensd.
 
-In de Windows-app bepaalt de prestatiemodus hoeveel tekst het lokale model kan genereren. Bij gebruik vanuit broncode bepaalt de instelling ook de volgorde van lokaal beschikbare modellen. De beeldworkflow gebruikt 12 stappen voor Snel, 20 voor Gebalanceerd en Automatisch, en 30 voor Hoge kwaliteit.
+In de Windows-app bepaalt de prestatiemodus hoeveel tekst het lokale model kan genereren. Bij gebruik vanuit broncode bepaalt de instelling ook de volgorde van lokaal beschikbare modellen. De Windows-beeldengine gebruikt 12 stappen voor Snel, 16 voor Gebalanceerd, 20 voor Automatisch en 30 voor Hoge kwaliteit.
 
 ## Handmatig starten
 

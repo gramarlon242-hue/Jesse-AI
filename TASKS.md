@@ -5,6 +5,7 @@
 - [x] Interne toolacties zichtbaar volgen in de interface
 - [x] HTML-documenten en WAV-bestanden maken en downloaden
 - [x] ComfyUI-adapter en afbeeldingsresultaten in de chat
+- [x] Ingebouwde Windows-beeldengine met automatisch hervatbare download van Stable Diffusion
 - [x] Windows-desktopinstaller, perioden van automatisch bijwerken en bureaubladsnelkoppeling
 - [x] Windows CPU-profiel en optioneel Vulkan-profiel met terugval naar CPU
 - [ ] Windows-installatie, WebView2, UI Automation, accountformulier en Vulkan op fysieke Windows- en GPU-hardware verifiëren

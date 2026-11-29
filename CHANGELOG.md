@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.6.2
+
+- De Windows-installer bevat de Stable Diffusion-engine. Jesse gebruikt deze ook als er een andere beeldserver draait.
+- De eerste afbeeldingsopdracht downloadt het model automatisch met maximaal vier verbindingen en toont de voortgang bij de taak.
+
 ## 0.6.1
 
 - Jesse downloadt het chatmodel in maximaal vier delen tegelijk. De app toont snelheid en geschatte resterende tijd.

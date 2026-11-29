@@ -16,7 +16,7 @@ const labels = {
 };
 const descriptions = {
   documents: "Maak HTML, PDF, Word, Excel of PowerPoint. Gebruik CSV-tekst voor Excel en scheid dia’s met lege regels.",
-  images: "Genereer een afbeelding met een lokaal model. De modeldownload staat onder Modellen.",
+  images: "Genereer een afbeelding met een lokaal model.",
   audio: "Zet tekst om in een WAV-bestand met de lokale spraakengine.",
   video: "Maak een korte MP4 met tekst, een eenvoudige animatie en eventueel een afbeelding.",
   music: "Maak instrumentale muziek. Geef een sfeer of een tempo op, bijvoorbeeld rustig, 80 BPM.",
@@ -129,7 +129,10 @@ function makeToolViews(tools) {
     });
     const result = element("div", undefined, "list");
     result.id = "result-" + name;
-    section.append(element("h1", tool.label), element("p", descriptions[name], "lede"), form, result);
+    const description = name === "images" && state.session?.desktop
+      ? "Jesse downloadt het beeldmodel eenmalig bij je eerste opdracht (4,3 GB). Daarna maakt de app lokaal afbeeldingen."
+      : descriptions[name];
+    section.append(element("h1", tool.label), element("p", description, "lede"), form, result);
     $("#tool-views").append(section);
   }
 }
@@ -161,7 +164,7 @@ async function refreshModels() {
       : "Start Ollama met een geïnstalleerd lokaal model.", "row"),
   ]), element("div", data.checkpoints.length
     ? "ComfyUI checkpoints · " + data.checkpoints.join(", ")
-    : state.session?.desktop ? "De lokale beeldengine is beschikbaar via Mediapakketten."
+    : state.session?.desktop ? "Jesse beheert het beeldmodel onder Mediapakketten."
       : "Geen lokaal ComfyUI-checkpoint gevonden.", "row"));
 }
 

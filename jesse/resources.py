@@ -73,7 +73,16 @@ class Resources:
 
     def assets(self, name):
         assets = PACKS[name][1]
+        if name == "diffusion" and self.bundled_diffusion():
+            return (SD_MODEL,)
         return assets if os.name == "nt" else tuple(a for a in assets if not a.filename.endswith(".zip"))
+
+    def bundled_diffusion(self):
+        if os.name == "nt" and self.runtime:
+            exe = self.runtime.parent.parent / "diffusion" / "sd-cli.exe"
+            if exe.is_file():
+                return str(exe)
+        return None
 
     def executable(self, name):
         command = PACKS[name][2]
@@ -82,6 +91,8 @@ class Resources:
         if name == "memory" and self.runtime and self.runtime.is_file():
             return str(self.runtime)
         if os.name == "nt":
+            if name == "diffusion" and (bundled := self.bundled_diffusion()):
+                return bundled
             installed = self.folder / name / (command + ".exe")
             return str(installed) if installed.is_file() else None
         from_env = os.environ.get("JESSE_" + name.upper() + "_BIN")
@@ -138,14 +149,15 @@ class Resources:
             for asset in self.assets(name):
                 path = folder / asset.filename
                 if not verified_file(path, asset):
-                    remaining = remaining_bytes(path, asset)
+                    parallel = asset is SD_MODEL
+                    remaining = remaining_bytes(path, asset, parallel=parallel)
                     if shutil.disk_usage(folder).free < remaining + 180 * 1024 ** 2:
                         raise RuntimeError("Er is onvoldoende ruimte voor dit mediapakket.")
                     if path.exists():
                         path.unlink()
                     download_model(asset, path, stop, lambda _, text: self.mark(
                         name, "downloading", f"{asset.filename} · {text.partition(' · ')[2] or text}", stop,
-                    ))
+                    ), workers=4 if parallel else 1)
                 if stop.is_set():
                     self.mark(name, "available", "Download gepauzeerd.", stop)
                     return
