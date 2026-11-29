@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -49,8 +50,12 @@ func TestSignedUpdates(t *testing.T) {
 				signature[0] ^= 1
 			}
 			downloads := 0
+			var bypassedCache atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.URL.Path == "/windows-downloads/latest.json" {
+					if req.URL.Query().Get("restart") != "" {
+						bypassedCache.Store(true)
+					}
 					_ = json.NewEncoder(w).Encode(signedRelease{
 						Manifest:  base64.StdEncoding.EncodeToString(payload),
 						Signature: base64.StdEncoding.EncodeToString(signature),
@@ -73,7 +78,10 @@ func TestSignedUpdates(t *testing.T) {
 				client: server.Client(), key: public, root: server.URL + "/",
 				installed: tc.installed, dir: t.TempDir(),
 			}
-			update, err := checker.Check(context.Background())
+			update, err := checker.CheckFresh(context.Background())
+			if !bypassedCache.Load() {
+				t.Fatal("Manual update check should bypass the cached manifest")
+			}
 			if (err != nil) != tc.wantError || (update != nil) != tc.wantUpdate {
 				t.Fatalf("Unexpected result: update=%v, error=%v", update, err)
 			}
@@ -104,7 +112,7 @@ func TestPublishedUpdate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	dir := t.TempDir()
-	update, err := New("0.2.1", dir).Check(ctx)
+	update, err := New("0.2.1", dir).CheckFresh(ctx)
 	if err != nil || update == nil || update.Version != version {
 		t.Fatalf("Published update: %v, %v", update, err)
 	}

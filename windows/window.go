@@ -76,7 +76,7 @@ func windowAction(hwnd uintptr, action string) (bool, error) {
 	return zoomed != 0, nil
 }
 
-func configureWindowChrome(view webview.WebView, origin string) {
+func configureWindowChrome(view webview.WebView, origin string, restart func()) {
 	hwnd := uintptr(view.Window())
 	var secret [16]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -86,6 +86,10 @@ func configureWindowChrome(view webview.WebView, origin string) {
 	if err := view.Bind("jesseNativeAction", func(action, supplied string) (bool, error) {
 		if supplied != key {
 			return false, errors.New("ongeldige vensteractie")
+		}
+		if action == "restart" {
+			restart()
+			return false, nil
 		}
 		return windowAction(hwnd, action)
 	}); err != nil || !removeNativeCaption(hwnd) {

@@ -79,3 +79,13 @@ class WindowsCommands(unittest.TestCase):
                          ("roblox_search", "Een onbekend spel",
                           "https://www.roblox.com/discover/?Keyword=Een+onbekend+spel"))
         self.assertIsNone(parse_command("Speel wat muziek"))
+
+    def test_create_a_creature_search_does_not_launch_a_different_game(self):
+        action = parse_command("open create a creature")
+        self.assertEqual(action, ("roblox_search", "Create a Creature",
+                                  "https://www.roblox.com/discover/?Keyword=Create+a+Creature"))
+        with patch("jesse.computer.open_chrome") as chrome:
+            answer, artifact = perform(action, None)
+            chrome.assert_called_once_with(action[2])
+            self.assertIn("gezocht", answer)
+            self.assertIsNone(artifact)

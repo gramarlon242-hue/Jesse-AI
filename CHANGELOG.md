@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.7.0
+
+- **Opnieuw starten** controleert op updates, werkt Jesse indien nodig bij en opent de app opnieuw.
+- Jesse heropent het laatst gebruikte gesprek. De herstartknop controleert rechtstreeks op een verse update.
+- ‘Open Create a Creature’ opent Roblox-zoekresultaten in Chrome. Onduidelijke korte vervolgvragen krijgen verduidelijking in de chat.
+
 ## 0.6.9
 
 - Eigen Jesse-logo voor het venster, de taakbalk, de installer en Chat.

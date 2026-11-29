@@ -67,6 +67,25 @@ function setupWindowBar() {
   if (typeof window.jesseWindowControl !== "function") return;
   const bar = $("#window-bar");
   const maximize = bar.querySelector('[data-window-action="toggle-maximize"]');
+  const restart = $("#restart-app");
+  const restartLabel = restart.textContent;
+  window.jesseRestartError = (text) => {
+    restart.disabled = false;
+    restart.textContent = restartLabel;
+    showError(new Error(text));
+  };
+  restart.addEventListener("click", async () => {
+    if (state.session?.tasks.some((task) => active.has(task.state)) &&
+        !confirm("Jesse is nog bezig. Wil je de actieve taken onderbreken en opnieuw starten?")) return;
+    showError();
+    restart.disabled = true;
+    restart.textContent = "Updates controleren…";
+    try {
+      await window.jesseWindowControl("restart");
+    } catch (error) {
+      window.jesseRestartError(error.message || "Jesse kon niet opnieuw starten.");
+    }
+  });
   async function action(name) {
     const maximized = await window.jesseWindowControl(name);
     const label = maximized ? "Vorig formaat" : "Maximaliseren";
@@ -473,6 +492,8 @@ async function switchChat(id, taskId) {
   hideCursor();
   showError();
   state.conversation = id || crypto.randomUUID().replaceAll("-", "");
+  if (id) localStorage.setItem("jesse-conversation", id);
+  else localStorage.removeItem("jesse-conversation");
   state.history = [];
   clearAttachment();
   showView("chat");
@@ -611,6 +632,7 @@ async function submitTask(prompt, tool = null, options = {}) {
       project: state.project,
     });
     if (state.conversation === conversation) {
+      localStorage.setItem("jesse-conversation", conversation);
       state.history.push({role: "user", text: data.prompt, artifact: data.image});
       state.watch = null;
       renderMessages();
@@ -714,6 +736,10 @@ async function boot() {
   renderLive();
   const latest = session.tasks.find((task) => active.has(task.state));
   if (latest) await switchChat(latest.conversation, latest.id);
+  else if (session.desktop) {
+    const saved = localStorage.getItem("jesse-conversation");
+    if (session.conversations.some((item) => item.id === saved)) await switchChat(saved);
+  }
   if (state.setup) void trackSetup().catch(showError);
   else void refreshModels().catch(showError);
 }

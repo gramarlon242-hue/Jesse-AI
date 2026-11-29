@@ -68,16 +68,32 @@ def explicit_tool(prompt):
     return None
 
 
+def canned_answer(text):
+    text = text.strip().casefold()
+    return bool(GENERIC_REFUSAL.fullmatch(text) or all(
+        example in text for example in ("open kladblok", "open downloads", "maak een screenshot")
+    ))
+
+
 def clarify_followup(store, conversation, prompt):
     text = prompt.strip().casefold()
     question_marks = re.fullmatch(r"[?？\s]+", text)
-    if not question_marks and not re.fullmatch(r"(?:waarom|why)[?!.\s]*", text):
+    fragment = text.rstrip("?!. ").strip()
+    if fragment in ("doe dan", "doe het"):
+        return "Welke actie bedoel je? Noem wat ik moet openen of doen."
+    if not question_marks and fragment not in ("waarom", "why", "wat", "hoeveel"):
         return None
     rows = store.query("SELECT text FROM messages WHERE conversation=? AND role='assistant' ORDER BY id DESC LIMIT 1",
                        conversation)
     previous = rows[0]["text"].strip() if rows else ""
     if GENERIC_REFUSAL.fullmatch(previous):
         return "Mijn vorige antwoord was een standaardreactie zonder uitleg. Over welke vraag wil je meer weten?"
+    if fragment == "hoeveel" and (not previous or canned_answer(previous) or previous.startswith(
+        ("Waar wil je meer over weten?", "Welke actie bedoel je?")
+    )):
+        return "Hoeveel waarvan?"
+    if fragment == "wat" or canned_answer(previous):
+        return "Waar wil je meer over weten?"
     if question_marks or not previous or re.match(
         r"^(?:hallo|hoi|hey|goeiedag|goedendag|hi|hello)[!. ,]+(?:hoe kan ik|waar kan ik|how can i|$)", previous, re.I,
     ):
@@ -248,7 +264,7 @@ class Engine:
                 )
                 history = [
                     message for message in reversed(rows)
-                    if message["role"] != "assistant" or not GENERIC_REFUSAL.fullmatch(message["content"].strip())
+                    if message["role"] != "assistant" or not canned_answer(message["content"])
                 ]
                 if self.models.managed and len(history) > 1:
                     available = max(0, 5400 - len(history[-1]["content"]))
@@ -338,9 +354,7 @@ class Engine:
                         )
                     if self.computer:
                         instruction += (
-                            " Windows-opdrachten werken met ‘Ga naar Roblox’, ‘Open Kladblok’, ‘Open Downloads’, "
-                            "‘Open https://example.com’ en ‘Maak een screenshot’. "
-                            "Noem die voorbeelden bij vragen over ondersteunde computeracties."
+                            " Als een Windows-opdracht niet duidelijk is, vraag welk doel de gebruiker bedoelt."
                         )
                     if matches:
                         history[-1]["content"] = (

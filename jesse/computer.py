@@ -32,6 +32,7 @@ FOLDERS = {
 }
 WEBSITES = {"roblox": ("Roblox", "https://www.roblox.com/")}
 ROBLOX_GAMES = {"steal a creature": ("Steal a Creature", "107203649927250")}
+ROBLOX_SEARCH_TITLES = {"create a creature": "Create a Creature"}
 AUTOMATION_LOCK = threading.Lock()
 
 
@@ -41,14 +42,16 @@ def roblox_command(text):
         r"(?:speel|start|open)\s+(.{1,120})", text, re.I,
     )
     standalone = re.fullmatch(r"(?:speel|start|open)\s+(.{1,120}?)\s+(?:op|in)\s+roblox[.!?]?", text, re.I)
-    known_only = re.fullmatch(r"(?:speel|start)\s+(.{1,120})", text, re.I)
+    known_only = re.fullmatch(r"(?:speel|start|open)\s+(.{1,120})", text, re.I)
     match = compound or standalone or known_only
     if not match:
         return None
     title = " ".join(match[1].strip(" \t.!?\"'“”‘’").split())
     if game := ROBLOX_GAMES.get(title.casefold()):
         return "roblox_game", *game
-    if title and (compound or standalone):
+    search_title = ROBLOX_SEARCH_TITLES.get(title.casefold())
+    if title and (compound or standalone or search_title):
+        title = search_title or title
         query = urlencode({"Keyword": title})
         return "roblox_search", title, f"https://www.roblox.com/discover/?{query}"
     return None
@@ -90,6 +93,8 @@ def parse_command(prompt):
                 return "website", url.hostname, target
         except ValueError:
             pass
+    if not re.search(r"[:/\\]", target):
+        return "unknown_target", target, None
     return None
 
 
@@ -101,6 +106,8 @@ def perform(action, target):
     if kind == "capture":
         capture_primary_screen(target)
         return "Ik heb een screenshot van je hoofdscherm gemaakt.", target.name
+    if kind == "unknown_target":
+        return f"Ik herken ‘{label}’ nog niet. Geef het webadres of zeg op welk platform het staat.", None
     try:
         if kind == "roblox_game":
             try:
@@ -111,7 +118,7 @@ def perform(action, target):
             return f"Ik heb Roblox gevraagd om {label} te starten.", None
         if kind == "roblox_search":
             open_chrome(value)
-            return f"Ik heb de Roblox-zoekresultaten voor ‘{label}’ geopend.", None
+            return f"Ik heb op Roblox gezocht naar ‘{label}’ en de resultaten in Chrome geopend.", None
         if kind == "website":
             open_chrome(value)
             return f"Ik heb {label} geopend in Google Chrome.", None

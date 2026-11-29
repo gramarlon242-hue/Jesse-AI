@@ -45,6 +45,12 @@ func message(text string) {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--restart-after" {
+		if err := restartAfter(os.Args[2]); err != nil {
+			message("Jesse AI kon niet opnieuw openen. " + err.Error())
+		}
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "--browse" {
 		openBrowser(os.Args[2], os.Args[3])
 		return
@@ -122,6 +128,8 @@ func main() {
 	ready := make(chan updates.Installer, 1)
 	checker := updates.New(appVersion, filepath.Join(root, "updates"))
 	go checker.Watch(ctx, ready, func(err error) { log.Print("Updatecontrole: ", err) })
+	var restartRequested bool
+	var restartUpdate *updates.Installer
 	for {
 		view := webview.NewWithOptions(webview.WebViewOptions{
 			DataPath: filepath.Join(root, "webview"), AutoFocus: true,
@@ -132,30 +140,55 @@ func main() {
 			break
 		}
 		view.SetSize(680, 480, webview.HintMin)
-		configureWindowChrome(view, url)
+		windowCtx, closeWindow := context.WithCancel(ctx)
+		configureWindowChrome(view, url, restartAction(windowCtx, view, checker, func(update *updates.Installer) {
+			restartRequested, restartUpdate = true, update
+		}))
 		view.Navigate(url)
 		view.Run()
+		closeWindow()
 		view.Destroy()
-		if !keepBackground(url) || !waitInTray(reopen) {
+		if restartRequested || !keepBackground(url) || !waitInTray(reopen) {
 			break
 		}
 	}
 	cancel()
 	stop()
+	if restartRequested {
+		var err error
+		if restartUpdate != nil {
+			err = installUpdate(*restartUpdate, true)
+		} else {
+			err = launchDetached(executable, "--restart-after", strconv.Itoa(os.Getpid()))
+		}
+		if err != nil {
+			log.Print("Herstarten: ", err)
+			message("Jesse AI kon niet opnieuw starten. " + err.Error())
+		}
+		return
+	}
 	select {
 	case update := <-ready:
-		if err := installUpdate(update); err != nil {
+		if err := installUpdate(update, false); err != nil {
 			log.Print("Update-installatie: ", err)
 		}
 	default:
 	}
 }
 
-func installUpdate(update updates.Installer) error {
+func installUpdate(update updates.Installer, reopen bool) error {
 	if err := update.Verify(); err != nil {
 		return err
 	}
-	cmd := exec.Command(update.Path, "/S", "/JESSEUPDATE="+strconv.Itoa(os.Getpid()))
+	args := []string{"/S", "/JESSEUPDATE=" + strconv.Itoa(os.Getpid())}
+	if reopen {
+		args = append(args, "/JESSERESTART=1")
+	}
+	return launchDetached(update.Path, args...)
+}
+
+func launchDetached(path string, args ...string) error {
+	cmd := exec.Command(path, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Start(); err != nil {
 		return err

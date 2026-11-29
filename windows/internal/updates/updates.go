@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -57,6 +58,7 @@ type Checker struct {
 	root      string
 	installed string
 	dir       string
+	mu        sync.Mutex
 }
 
 func New(installed, directory string) *Checker {
@@ -100,10 +102,21 @@ func (c *Checker) Watch(ctx context.Context, ready chan<- Installer, report func
 }
 
 func (c *Checker) Check(ctx context.Context) (*Installer, error) {
+	return c.check(ctx, "")
+}
+
+// CheckFresh bypasses delivery caches when the user explicitly asks to restart.
+func (c *Checker) CheckFresh(ctx context.Context) (*Installer, error) {
+	return c.check(ctx, "?restart="+strconv.FormatInt(time.Now().UnixNano(), 10))
+}
+
+func (c *Checker) check(ctx context.Context, query string) (*Installer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if !releaseVersion.MatchString(c.installed) {
 		return nil, errors.New("invalid installed version")
 	}
-	body, err := c.get(ctx, c.root+"windows-downloads/latest.json")
+	body, err := c.get(ctx, c.root+"windows-downloads/latest.json"+query)
 	if err != nil {
 		return nil, err
 	}

@@ -130,6 +130,16 @@ Section "Jesse AI"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 SectionEnd
 
+Function .onInstSuccess
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} "$0" "/JESSERESTART=" $1
+  ${IfNot} ${Errors}
+  ${AndIf} $1 == "1"
+    Exec '"$INSTDIR\JesseAI.exe"'
+  ${EndIf}
+FunctionEnd
+
 Function un.onInit
   SetRegView 64
   FindWindow $0 "" "Jesse AI"
