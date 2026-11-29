@@ -1,5 +1,9 @@
 # Beveiliging
 
+De interactieve browser gebruikt een apart WebView2-profiel en een ander proces dan de lokale bediening. Accountvensters werken op het opgeslagen HTTPS-domein en hebben per site een eigen profiel. Invullen vraagt een expliciete actie en toestemming per account. De agent kan deze rechten en geheimen niet lezen. Windows DPAPI beschermt wachtwoorden. Voor kopiëren zet Jesse uitsluitingsformaten voor klembordgeschiedenis en cloudklembord en ruimt het de kopie op zolang het klembord dezelfde inhoud bevat.
+
+De leesbrowser gebruikt publieke adressen en behandelt tekst als bronmateriaal. Bij Windows UI Automation worden wachtwoordvelden en onzichtbare elementen uitgesloten. WASI-plugins krijgen lege omgevingsvariabelen, geen gemounte bestanden, geen netwerk en beperkte tijd en geheugen. De lokale back-ups bevatten het versleutelde kluisbestand als onderdeel van SQLite. Ontsleutelen vereist hetzelfde Windows-account.
+
 Windows-computeracties verwerken alleen expliciete chatopdrachten. Jesse gebruikt een vaste lijst voor programma’s en mappen, aanvaardt alleen HTTP- en HTTPS-adressen voor het openen van websites en maakt een schermopname uitsluitend na een expliciete opdracht. De opname blijft lokaal en verschijnt als bestand in de chat.
 
 Vanaf de Windows-versie 0.3.0 controleert de desktop-launcher het publieke updatekanaal op GitHub. De launcher accepteert uitsluitend manifesten met een geldige Ed25519-handtekening, haalt het pakket op uit een onveranderlijke repositorycommit en controleert grootte en SHA-256 vóór de start van het installatiebestand. Updates worden alleen toegepast voor numeriek nieuwere versies. De updater verstuurt geen gesprekken of modelgegevens.

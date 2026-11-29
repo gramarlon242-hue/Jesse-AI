@@ -64,8 +64,14 @@ FunctionEnd
 
 Function RequireClosedApp
   FindWindow $0 "" "Jesse AI"
+  ${If} $0 == 0
+    FindWindow $0 "JesseAI.SchedulerTray" ""
+  ${EndIf}
+  ${If} $0 == 0
+    FindWindow $0 "JesseAI.Browser" ""
+  ${EndIf}
   IntCmp $0 0 done
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI en start dit installatiebestand opnieuw."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI af, ook in het systeemvak, en start de installatie opnieuw."
   Abort
   done:
 FunctionEnd
@@ -120,6 +126,12 @@ SectionEnd
 Function un.onInit
   SetRegView 64
   FindWindow $0 "" "Jesse AI"
+  ${If} $0 == 0
+    FindWindow $0 "JesseAI.SchedulerTray" ""
+  ${EndIf}
+  ${If} $0 == 0
+    FindWindow $0 "JesseAI.Browser" ""
+  ${EndIf}
   IntCmp $0 0 done
   MessageBox MB_OK|MB_ICONEXCLAMATION "Sluit Jesse AI en probeer het opnieuw."
   Abort

@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -43,8 +44,10 @@ BLOCK = 1024 * 1024
 
 
 class DesktopSetup:
-    def __init__(self, hardware, runtime, data):
+    def __init__(self, hardware, runtime, data, gpu_runtime=None):
         self.runtime = runtime
+        self.gpu_runtime = gpu_runtime
+        self.device = "CPU"
         self.directory = data / "models"
         self.threads = max(1, min(hardware["threads"] or 1, 6))
         self.model = LIGHT
@@ -62,7 +65,7 @@ class DesktopSetup:
             if self.state == "done" and self.process.poll() is not None:
                 self.state = "failed"
                 self.detail = "Het lokale model is gestopt. Probeer opnieuw."
-            return {"state": self.state, "detail": self.detail, "model": self.model.name}
+            return {"state": self.state, "detail": self.detail, "model": self.model.name, "device": self.device}
 
     def set_status(self, state, detail):
         with self.lock:
@@ -114,7 +117,13 @@ class DesktopSetup:
                     self.model = LIGHT
             if self.stopped.is_set():
                 return
-            self.launch(target)
+            if self.gpu_runtime and vulkan_available(self.gpu_runtime):
+                try:
+                    if self.launch(target, self.gpu_runtime, "Vulkan"):
+                        return
+                except (OSError, RuntimeError):
+                    logging.warning("De Vulkan-engine is teruggevallen op CPU.", exc_info=True)
+            self.launch(target, self.runtime, "CPU")
         except RuntimeError as exc:
             self.set_status("failed", str(exc))
         except OSError:
@@ -128,7 +137,7 @@ class DesktopSetup:
         remaining = max(0, model.size - file_size(target.with_suffix(".part")))
         return shutil.disk_usage(self.directory).free >= remaining + 250 * BLOCK
 
-    def launch(self, target):
+    def launch(self, target, runtime, device):
         self.set_status("starting", f"{self.model.name} lokaal starten…")
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as address:
             address.bind(("127.0.0.1", 0))
@@ -143,14 +152,14 @@ class DesktopSetup:
             if self.stopped.is_set():
                 return
             self.process = subprocess.Popen([
-                str(self.runtime), "--model", str(target), "--alias", self.model.name,
+                str(runtime), "--model", str(target), "--alias", self.model.name,
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
                 "--ctx-size", "4096", "--parallel", "1", "--threads", str(self.threads),
-                "--n-gpu-layers", "0", "--no-webui",
-            ], cwd=self.runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                "--n-gpu-layers", "999" if device == "Vulkan" else "0", "--no-webui",
+            ], cwd=runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 creationflags=NO_CONSOLE)
             process = self.process
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + (35 if device == "Vulkan" else 120)
         while not self.stopped.is_set() and time.monotonic() < deadline:
             if process.poll() is not None:
                 logging.error("Local desktop model process exited with code %s", process.returncode)
@@ -161,7 +170,8 @@ class DesktopSetup:
                     with self.lock:
                         self.endpoint = (base, headers, self.model.name, self.model.size)
                         self.state, self.detail = "done", "Jesse is klaar om te chatten."
-                    return
+                        self.device = device
+                    return True
             except (OSError, ValueError):
                 pass
             self.stopped.wait(0.3)
@@ -175,6 +185,17 @@ def file_size(path):
         return path.stat().st_size
     except FileNotFoundError:
         return 0
+
+
+def vulkan_available(runtime):
+    try:
+        result = subprocess.run([str(runtime), "--list-devices"], cwd=runtime.parent,
+                                capture_output=True, timeout=10, creationflags=NO_CONSOLE, check=True)
+        return any(re.search(rb"\bVulkan\d+\s*:", line, re.I)
+                   and not re.search(rb"llvmpipe|lavapipe|software|basic render|warp", line, re.I)
+                   for line in (result.stdout + result.stderr).splitlines())
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def stop_process(process):

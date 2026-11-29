@@ -20,7 +20,7 @@ WEBVIEW_URL = (
     "9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe"
 )
 WEBVIEW_SHA256 = "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4"
-RELEASE = "0.5.0"
+RELEASE = "0.6.0"
 LLAMA_TAG = "b12845"
 LLAMA_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
 LLAMA_SHA256 = "0e6d18f59279131ba101d7ec8d6000cdf7bd8700a448874659a1808ed0b9c6a0"
@@ -35,6 +35,7 @@ MODULES = {
     "github.com/jchv/go-webview2": "go-webview2",
     "github.com/jchv/go-winloader": "go-winloader",
     "golang.org/x/sys": "golang-x-sys",
+    "github.com/tetratelabs/wazero": "wazero",
 }
 
 

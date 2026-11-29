@@ -12,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestPackagedBackend(t *testing.T) {
@@ -188,5 +191,31 @@ func checkLocalChat(t *testing.T, client *http.Client, address string, page []by
 	config, err := png.DecodeConfig(response.Body)
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
 		t.Fatalf("Invalid PNG screenshot: %v", err)
+	}
+	var saved map[string]bool
+	call("POST", "/api/accounts", `{"name":"Testaccount","url":"https://example.com","username":"test","password":"test-only"}`, &saved)
+	var accounts []map[string]any
+	call("GET", "/api/accounts", "", &accounts)
+	if !saved["ok"] || len(accounts) != 1 || accounts[0]["secret"] != nil ||
+		accounts[0]["password"] != nil || accounts[0]["can_fill"] != float64(0) {
+		t.Fatal("The DPAPI vault did not keep the test password out of the public account response")
+	}
+}
+
+func TestBackgroundTrayReopens(t *testing.T) {
+	if os.Getenv("JESSE_TEST_TRAY") == "" {
+		t.Skip("Set JESSE_TEST_TRAY in a Windows desktop session.")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	event, err := windows.CreateEvent(nil, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(event)
+	timer := time.AfterFunc(500*time.Millisecond, func() { windows.SetEvent(event) })
+	defer timer.Stop()
+	if !waitInTray(event) {
+		t.Fatal("The Windows tray could not reopen Jesse")
 	}
 }

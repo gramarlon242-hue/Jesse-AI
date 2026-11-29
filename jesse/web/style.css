@@ -88,6 +88,10 @@ h1 { margin: 0; font-size: clamp(30px, 4vw, 49px); font-weight: 620; line-height
 .model-line { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding-top: 4px; }
 .model-line #model-hint { padding-top: 0; }
 .model-setup { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 18px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; color: var(--muted); }
+.stack input:not([type="checkbox"]), .stack select { width: 100%; border: 1px solid var(--line); border-radius: 7px; padding: 8px; background: var(--panel); color: var(--text); }
+.subheading { margin: 24px 0 10px; }
+.browse-copy { white-space: pre-wrap; max-height: 54vh; overflow: auto; padding: 14px; }
+.media-output { width: min(100%, 620px); border-radius: 10px; }
 .message { display: grid; grid-template-columns: 28px 1fr; gap: 9px; margin: 0 0 20px; max-width: 100%; }
 .message-mark { display: grid; place-items: center; height: 27px; border-radius: 7px; background: var(--accent-subtle); color: var(--accent); }
 .message.user .message-mark { background: var(--surface); color: var(--muted); }

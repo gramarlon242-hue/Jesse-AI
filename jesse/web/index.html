@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="jesse-token" content="__LOCAL_TOKEN__">
+  <meta name="jesse-background" content="__BACKGROUND__">
   <title>Jesse AI</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
+  <script src="/workspace.js" defer></script>
 </head>
 <body>
   <aside class="rail">
@@ -17,13 +19,23 @@
       <button class="nav current" data-view="chat"><span aria-hidden="true">◫</span> Chat</button>
       <button class="nav" data-view="activity"><span aria-hidden="true">◴</span> Live Activity</button>
       <button class="nav" data-view="files"><span aria-hidden="true">▤</span> Bestanden</button>
+      <button class="nav" data-view="projects"><span aria-hidden="true">▥</span> Projecten</button>
+      <button class="nav" data-view="browser"><span aria-hidden="true">◎</span> Browser</button>
       <span class="nav-label">Creatief</span>
       <button class="nav" data-view="images"><span aria-hidden="true">▧</span> Afbeeldingen</button>
       <button class="nav" data-view="audio"><span aria-hidden="true">♩</span> Audio</button>
+      <button class="nav" data-view="video"><span aria-hidden="true">▷</span> Video</button>
+      <button class="nav" data-view="music"><span aria-hidden="true">♫</span> Muziek</button>
+      <button class="nav" data-view="transcript"><span aria-hidden="true">≡</span> Transcriptie</button>
       <button class="nav" data-view="documents"><span aria-hidden="true">▱</span> Documenten</button>
+      <button class="nav" data-view="workflow"><span aria-hidden="true">↳</span> Workflows</button>
       <span class="nav-label">Systeem</span>
       <button class="nav" data-view="notes"><span aria-hidden="true">⌘</span> Geheugen</button>
       <button class="nav" data-view="models"><span aria-hidden="true">◈</span> Modellen</button>
+      <button class="nav" data-view="automations"><span aria-hidden="true">◷</span> Automatisering</button>
+      <button class="nav" data-view="computer" data-desktop hidden><span aria-hidden="true">▣</span> Computer</button>
+      <button class="nav" data-view="vault" data-desktop hidden><span aria-hidden="true">◇</span> Wachtwoordkluis</button>
+      <button class="nav" data-view="plugins" data-plugins hidden><span aria-hidden="true">⌗</span> Plugins</button>
     </nav>
     <div class="rail-foot"><span class="status-dot"></span> Lokale werkruimte <button id="theme" type="button" class="icon-btn" aria-label="Wissel kleurthema" title="Wissel kleurthema">◐</button></div>
   </aside>
@@ -43,7 +55,7 @@
           <div id="attachment-name" class="attachment" hidden></div>
           <div class="composer-actions">
             <label class="attach" for="attachment">＋ <span>Bijlage</span></label>
-            <input class="sr-only" type="file" id="attachment" accept=".txt,.png,.jpg,.jpeg,text/plain,image/png,image/jpeg">
+            <input class="sr-only" type="file" id="attachment" accept=".txt,.png,.jpg,.jpeg,.wav,.mp3,.mp4,.m4a,.ogg,.flac,.webm,audio/*,video/*">
             <label for="mode" class="sr-only">Prestatiemodus</label>
             <select id="mode"><option value="auto">Automatisch</option><option value="fast">Snel</option><option value="balanced">Gebalanceerd</option><option value="quality">Hoge kwaliteit</option></select>
             <button id="send" class="primary" type="submit">Verstuur <span aria-hidden="true">↑</span></button>
@@ -71,11 +83,78 @@
         <div class="button-row"><button type="submit" class="primary">Notitie opslaan</button><button type="button" id="note-cancel" class="subtle" hidden>Annuleren</button><button type="button" id="export" class="subtle">Alles exporteren</button></div>
       </form>
       <div id="notes" class="list"></div>
+      <form id="semantic-form" class="panel stack">
+        <label for="semantic-query">Inhoudelijk zoeken in notities</label><input id="semantic-query" required maxlength="800">
+        <button type="submit" class="subtle">Zoeken met lokaal model</button>
+      </form>
+      <div id="semantic-results" class="list"></div>
     </section>
     <section class="view page" id="view-models" hidden>
       <h1>Modellen</h1><p class="lede">Beschikbare lokale engines en hardware.</p>
       <button type="button" id="reload-models" class="subtle">Status vernieuwen</button>
       <div id="models" class="list" aria-live="polite"></div>
+      <div data-desktop hidden class="panel button-row">
+        <label class="muted"><input id="use-vulkan" type="checkbox"> Vulkan-versnelling bij opnieuw openen</label>
+        <span id="graphics-status" class="muted"></span>
+      </div>
+      <h2 class="subheading">Mediapakketten</h2><div id="resources" class="list"></div>
+    </section>
+    <section class="view page" id="view-projects" hidden>
+      <h1>Projecten</h1><p class="lede">Groepeer je gesprekken per project.</p>
+      <form id="project-form" class="panel stack">
+        <label for="project-name">Nieuw project</label><input id="project-name" required maxlength="90">
+        <button type="submit" class="primary">Project toevoegen</button>
+      </form>
+      <div class="list" id="projects"></div>
+    </section>
+    <section class="view page" id="view-browser" hidden>
+      <h1>Browser</h1><p class="lede">Lees publieke webpagina’s in Jesse.</p>
+      <form id="browser-form" class="panel stack">
+        <label for="browser-address">Webadres</label><input id="browser-address" placeholder="https://example.com" required maxlength="2048">
+        <div class="button-row"><button type="submit" class="primary">Lezen</button><button id="browser-interactive" data-plugins hidden type="button" class="subtle">Interactief openen</button><button id="browser-back" type="button" class="subtle" disabled>Terug</button><button id="browser-summary" type="button" class="subtle" disabled>Samenvatten in chat</button></div>
+      </form>
+      <div class="list" id="browser-page" aria-live="polite"></div>
+    </section>
+    <section class="view page" id="view-computer" hidden>
+      <h1>Computer</h1><p class="lede">Inspecteer een Windows-venster en bedien de beschikbare elementen.</p>
+      <div class="button-row"><button type="button" class="primary" id="windows-refresh">Vensters tonen</button>
+      <label class="muted"><input type="checkbox" id="windows-highlight" checked> Actie markeren op het scherm</label></div>
+      <div id="windows-list" class="list"></div><div id="windows-controls" class="list"></div>
+    </section>
+    <section class="view page" id="view-vault" hidden>
+      <h1>Wachtwoordkluis</h1><p class="lede">Bewaar accounts versleuteld met je Windows-account. Open de opgeslagen website en kopieer alleen wat je nodig hebt.</p>
+      <form id="vault-form" class="panel stack" autocomplete="off">
+        <label for="vault-name">Accountnaam</label><input id="vault-name" required maxlength="90">
+        <label for="vault-url">HTTPS-webadres</label><input id="vault-url" required maxlength="2048" placeholder="https://">
+        <label for="vault-user">Gebruikersnaam</label><input id="vault-user" maxlength="254" autocomplete="off">
+        <label for="vault-password">Wachtwoord</label><input id="vault-password" type="password" required maxlength="1500" autocomplete="new-password">
+        <label class="muted"><input type="checkbox" id="vault-fill"> Toestaan dat Jesse op mijn verzoek het formulier op dit webadres invult</label>
+        <button class="primary" type="submit">Versleuteld opslaan</button>
+      </form>
+      <div id="vault-list" class="list"></div>
+    </section>
+    <section class="view page" id="view-automations" hidden>
+      <h1>Automatisering</h1><p class="lede">Plan lokale chatopdrachten en beheer de back-ups van je werkruimte.</p>
+      <div data-desktop hidden class="button-row"><label class="muted"><input id="keep-background" type="checkbox"> Achtergrondtaken in het systeemvak laten draaien bij het sluiten</label></div>
+      <form id="schedule-form" class="panel stack">
+        <label for="schedule-name">Naam</label><input id="schedule-name" required maxlength="90">
+        <label for="schedule-prompt">Opdracht</label><textarea id="schedule-prompt" rows="3" required maxlength="6000"></textarea>
+        <label for="schedule-time">Eerste uitvoering</label><input id="schedule-time" type="datetime-local" required>
+        <label for="schedule-repeat">Herhaling</label><select id="schedule-repeat"><option value="0">Eenmalig</option><option value="3600">Elk uur</option><option value="86400">Elke 24 uur</option><option value="604800">Elke week</option></select>
+        <button class="primary" type="submit">Opdracht plannen</button>
+      </form>
+      <div id="schedule-list" class="list"></div>
+      <h2 class="subheading">Lokale back-ups</h2><button type="button" id="backup-create" class="subtle">Nu back-up maken</button>
+      <div id="backup-list" class="list"></div>
+    </section>
+    <section class="view page" id="view-plugins" hidden>
+      <h1>Plugins</h1><p class="lede">Voer een lokale WASI-module uit met tekst als invoer. De module krijgt geen bestanden of netwerktoegang.</p>
+      <form id="plugin-form" class="panel stack">
+        <label for="plugin-name">Naam</label><input id="plugin-name" required maxlength="90">
+        <label for="plugin-file">WASM-bestand</label><input id="plugin-file" required type="file" accept=".wasm">
+        <button type="submit" class="primary">Plugin toevoegen</button>
+      </form>
+      <div id="plugins-list" class="list"></div>
     </section>
   </main>
   <aside class="inspector">

@@ -2,6 +2,12 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.6.0 installeerde Wine de app en de update vanaf 0.5.0 met behoud van gegevens. De Windows-tests bevestigden lokaal chatten, screenshot, DPAPI-versleuteling en het heropenen vanuit het systeemvak. De Windows-uitvoerbare media-engines leverden echte H.264-video, een Whisper-transcript en een lokaal gegenereerde PNG. De WASI-uitvoerder leverde tekstuitvoer en weigerde een module die meer dan 32 MiB opeiste. Vulkan werd in de testomgeving zonder beschikbare GPU niet geactiveerd.
+
+Onder Linux maakten Chromium- en API-tests een project aan, koppelden een Word-document, controleerden de ZIP-back-up en lieten een geplande chatopdracht een lokaal antwoord opleveren. Een herstelsimulatie bevestigde dat een onderbroken geplande taak opnieuw in de wachtrij kwam. Andere tests lazen PDF, DOCX, XLSX en PPTX terug, verifieerden de lokale semantische zoekvolgorde en controleerden de publieke adresfiltering in de leesbrowser met een testpagina.
+
+Open voor fysieke Windows-hardware zijn de interactieve WebView2-sessie, UI Automation en overlay, invullen op een echte HTTPS-inlogpagina en Vulkan-versnelling. De UI Automation PowerShell-code is syntactisch gecontroleerd.
+
 Voor versie 0.5.0 bevestigde Chromium dat Enter een bericht verstuurt en Shift+Enter een nieuwe regel invoegt. Bij drie gelijke CPU-tests met 96 uitvoertokens daalde de gemiddelde antwoordtijd van 3,26 naar 1,53 seconde. De meting gebruikte vier threads en een context van 4096 tokens. In Wine startte de verpakte app het snellere model, opende via chat Kladblok en leverde een geldige PNG-schermopname. De installatie over 0.4.0 behield bestaande gegevens.
 
 Voor versie 0.4.0 leverde de verpakte Windows-engine via Wine een echt chatantwoord met Qwen2.5 1.5B. Wine gebruikte daarbij de meegeleverde Microsoft C++-bibliotheken. In Chromium leverde dezelfde modelrevisie een Nederlandstalig antwoord en stopte Jesse zowel de appserver als de modelengine bij afsluiten. Een hervatte download vanaf de officiële modelopslag leverde de verwachte SHA-256 op. Het volledige appvenster moet nog op een Windows-pc worden gecontroleerd.

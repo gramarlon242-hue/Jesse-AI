@@ -21,6 +21,7 @@ import (
 
 	webview "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+	"jesse-ai/desktop/internal/plugins"
 	"jesse-ai/desktop/internal/updates"
 )
 
@@ -44,7 +45,24 @@ func message(text string) {
 }
 
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "--browse" {
+		openBrowser(os.Args[2], os.Args[3])
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "--run-plugin" {
+		if err := plugins.Command(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	runtime.LockOSThread()
+	reopen, err := windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr("Local\\JesseAI.Show"))
+	if err != nil {
+		message("Jesse AI kon het Windows-signaal niet openen.")
+		return
+	}
+	defer windows.CloseHandle(reopen)
 	mutexName := windows.StringToUTF16Ptr("Local\\JesseAI.Desktop")
 	mutex, err := windows.CreateMutex(nil, false, mutexName)
 	if mutex != 0 {
@@ -57,7 +75,7 @@ func main() {
 			showWindow.Call(window, 9)
 			setForegroundWindow.Call(window)
 		} else {
-			message("Jesse AI is al aan het opstarten.")
+			windows.SetEvent(reopen)
 		}
 		return
 	}
@@ -99,24 +117,28 @@ func main() {
 		}
 		return
 	}
-	view := webview.NewWithOptions(webview.WebViewOptions{
-		DataPath: filepath.Join(root, "webview"), AutoFocus: true,
-		WindowOptions: webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true},
-	})
-	if view == nil {
-		stop()
-		message("Jesse AI kon het venster niet openen. Installeer Microsoft Edge WebView2 Runtime via de website van Microsoft.")
-		return
-	}
-	view.SetSize(680, 480, webview.HintMin)
-	view.Navigate(url)
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan updates.Installer, 1)
 	checker := updates.New(appVersion, filepath.Join(root, "updates"))
 	go checker.Watch(ctx, ready, func(err error) { log.Print("Updatecontrole: ", err) })
-	view.Run()
+	for {
+		view := webview.NewWithOptions(webview.WebViewOptions{
+			DataPath: filepath.Join(root, "webview"), AutoFocus: true,
+			WindowOptions: webview.WindowOptions{Title: appName, Width: 1220, Height: 800, Center: true},
+		})
+		if view == nil {
+			message("Jesse AI kon het venster niet openen. Installeer Microsoft Edge WebView2 Runtime via de website van Microsoft.")
+			break
+		}
+		view.SetSize(680, 480, webview.HintMin)
+		view.Navigate(url)
+		view.Run()
+		view.Destroy()
+		if !keepBackground(url) || !waitInTray(reopen) {
+			break
+		}
+	}
 	cancel()
-	view.Destroy()
 	stop()
 	select {
 	case update := <-ready:
@@ -154,6 +176,7 @@ func startBackend(folder string, logFile *os.File) (string, func(), error) {
 		"-m", "jesse", "--no-open", "--port", "8766", "--desktop", "--parent-stdin",
 		"--local-runtime", filepath.Join(folder, "llama", "llama-server.exe"))
 	cmd.Dir, cmd.Stderr = folder, logFile
+	cmd.Env = append(os.Environ(), "JESSE_DESKTOP_EXECUTABLE="+filepath.Join(folder, "JesseAI.exe"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

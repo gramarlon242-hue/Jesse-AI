@@ -9,8 +9,11 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
+import subprocess
 import sys
 import threading
+import time
 import uuid
 import webbrowser
 from contextlib import contextmanager
@@ -18,15 +21,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .browser import read_page, website
+from .computer import automate
 from .desktop_setup import DesktopSetup
+from .documents import FORMATS
 from .engine import Engine
-from .providers import Models, hardware
+from .memory import notes_search
+from .providers import Models, NO_CONSOLE, hardware
+from .resources import Resources
 from .store import Store, now
 from .tools import TOOLS, checkpoints
+from .vault import crypt, expire_clipboard, put_on_clipboard
+from .workspace import BACKUP, Workspace
 
 
 WEB = Path(__file__).with_name("web")
-ARTIFACT = re.compile(r"[0-9a-f]{32}\.(html|png|wav)")
+MEDIA = {**FORMATS, "png": "image/png", "wav": "audio/wav", "mp4": "video/mp4",
+         "zip": "application/zip", "txt": "text/plain; charset=utf-8"}
+ARTIFACT = re.compile(r"[0-9a-f]{32}\.(" + "|".join(MEDIA) + ")")
 
 
 class DataDirectoryInUse(OSError):
@@ -53,12 +65,26 @@ class App(ThreadingHTTPServer):
         self.store = Store(data / "jesse.sqlite3")
         self.data = data
         self.hardware = hardware(data)
-        self.setup = DesktopSetup(self.hardware, local_runtime, data) if local_runtime else None
+        self.desktop = desktop and os.name == "nt"
+        self.resources = Resources(data, local_runtime)
+        gpu = self.resources.executable("vulkan") if self.desktop and self.setting("vulkan") else None
+        self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None) if local_runtime else None
         self.models = Models(llama_port, self.hardware, self.setup)
-        self.engine = Engine(self.store, self.models, self.folder, desktop and os.name == "nt")
+        self.plugins = data / "plugins"
+        self.plugins.mkdir(exist_ok=True)
+        self.launcher = os.environ.get("JESSE_DESKTOP_EXECUTABLE") if self.desktop else None
+        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources)
+        self.workspace = Workspace(self.store, self.engine, data)
+
+    def setting(self, key):
+        return bool(self.store.query("SELECT value FROM settings WHERE key=? AND value='1'", key))
 
     def server_close(self):
         try:
+            if getattr(self, "workspace", None):
+                self.workspace.close()
+            if getattr(self, "desktop", False):
+                expire_clipboard()
             if getattr(self, "setup", None):
                 self.setup.close()
         finally:
@@ -107,11 +133,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403, {"error": "Ongeldige herkomst."})
             return
         path, query = urlsplit(self.path).path, parse_qs(urlsplit(self.path).query)
-        if self.command == "GET" and path in {"/", "/app.js", "/style.css"}:
+        if self.command == "GET" and path in {"/", "/app.js", "/workspace.js", "/style.css"}:
             file = WEB / ("index.html" if path == "/" else path[1:])
             body = file.read_bytes()
             if path == "/":
                 body = body.replace(b"__LOCAL_TOKEN__", self.server.token.encode())
+                background = self.server.setting("background")
+                body = body.replace(b"__BACKGROUND__", b"enabled" if background else b"disabled")
             self.send(200, body, mimetypes.guess_type(file)[0] + "; charset=utf-8")
             return
         if not hmac.compare_digest(self.headers.get("X-Jesse-Token", "").encode(), self.server.token.encode()):
@@ -136,17 +164,34 @@ class Handler(BaseHTTPRequestHandler):
         store = self.server.store
         if path == "/api/session":
             data = {
-                "conversations": store.query("SELECT * FROM conversations ORDER BY updated DESC"),
+                "conversations": store.query("SELECT c.*,p.project FROM conversations c "
+                                             "LEFT JOIN project_chats p ON p.conversation=c.id ORDER BY c.updated DESC"),
                 "tasks": store.query("SELECT * FROM tasks ORDER BY rowid DESC LIMIT 80"),
                 "files": store.query("SELECT prompt,artifact FROM tasks WHERE artifact IS NOT NULL ORDER BY rowid DESC"),
                 "notes": store.query("SELECT * FROM notes ORDER BY updated DESC, id DESC"),
                 "tools": TOOLS,
                 "desktop_setup": self.server.setup.status() if self.server.setup else None,
+                "desktop": self.server.desktop,
+                "plugins": bool(self.server.launcher),
+                "projects": store.query("SELECT * FROM projects ORDER BY name"),
             }
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
                     "checkpoints": checkpoints(),
+                    "vulkan": self.server.setting("vulkan"),
                     "desktop_setup": self.server.setup.status() if self.server.setup else None}
+        elif path == "/api/resources":
+            data = self.server.resources.status()
+        elif path == "/api/workspace":
+            data = {"schedules": store.query("SELECT * FROM schedules ORDER BY enabled DESC,due"),
+                    "backups": self.server.workspace.backups(), "background": self.server.setting("background")}
+        elif path == "/api/plugins" and self.server.launcher:
+            data = [{"id": path.stem, "name": path.with_suffix(".name").read_text(encoding="utf-8")}
+                    for path in self.server.plugins.glob("*.wasm")
+                    if re.fullmatch(r"[0-9a-f]{32}", path.stem) and path.with_suffix(".name").is_file()]
+        elif path == "/api/accounts" and self.server.desktop:
+            data = store.query("SELECT a.id,a.name,a.url,a.username,p.account IS NOT NULL AS can_fill "
+                               "FROM accounts a LEFT JOIN account_permissions p ON p.account=a.id ORDER BY name")
         elif path == "/api/desktop-setup" and self.server.setup:
             data = self.server.setup.status()
         elif path == "/api/history":
@@ -163,30 +208,47 @@ class Handler(BaseHTTPRequestHandler):
             for row in rows:
                 row["value"] = json.loads(row["value"])
             data = {"task": result[0], "events": rows}
+        elif path.startswith("/api/backups/"):
+            name = path.rsplit("/", 1)[-1]
+            if not BACKUP.fullmatch(name):
+                raise ValueError("Onbekende back-up.")
+            self.deliver_file(self.server.workspace.path / name, "application/zip", name)
+            return
         elif path.startswith("/api/file/"):
             name = path.rsplit("/", 1)[-1]
             if not ARTIFACT.fullmatch(name) or not store.query("SELECT id FROM tasks WHERE artifact=?", name):
                 self.send(404, {"error": "Bestand niet gevonden."})
                 return
             file = self.server.folder / name
-            media = {".html": "text/html; charset=utf-8", ".png": "image/png", ".wav": "audio/wav"}[file.suffix]
-            try:
-                body = file.read_bytes()
-            except FileNotFoundError:
-                self.send(404, {"error": "Bestand niet gevonden."})
-                return
-            self.send(200, body, media, name if file.suffix == ".html" else None)
+            self.deliver_file(file, MEDIA[file.suffix[1:]], name)
             return
         else:
             self.send(404, {"error": "Onbekend pad."})
             return
         self.send(200, data)
 
+    def deliver_file(self, file, media, name):
+        try:
+            source = file.open("rb")
+        except FileNotFoundError:
+            self.send(404, {"error": "Bestand niet gevonden."})
+            return
+        with source:
+            self.send_response(200)
+            self.send_header("Content-Type", media)
+            self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.end_headers()
+            shutil.copyfileobj(source, self.wfile, length=1024 * 1024)
+
     def post_api(self, path):
         if self.headers.get_content_type() != "application/json":
             raise ValueError("Verwacht JSON-invoer.")
         length = int(self.headers.get("Content-Length", 0))
-        if not 0 < length <= 8_500_000:
+        if not 0 < length <= 28_000_000:
             raise ValueError("Ongeldige invoerlengte.")
         body = json.loads(self.rfile.read(length))
         if not isinstance(body, dict):
@@ -199,9 +261,19 @@ class Handler(BaseHTTPRequestHandler):
                     or mode not in ("fast", "balanced", "auto", "quality")):
                 raise ValueError("Ongeldige tool of prestatiemodus.")
             upload = read_attachment(body.get("attachment"))
-            if upload and tool:
-                raise ValueError("Bijlagen zijn beschikbaar in de chat.")
-            self.send(202, {"id": engine.submit(conversation, prompt, tool, mode, upload)})
+            if upload and tool and not (
+                tool in ("transcript", "workflow") and upload.get("demuxer")
+                or tool == "video" and upload["type"] in ("image/png", "image/jpeg")
+            ):
+                raise ValueError("Dit bestandstype past niet bij het geselecteerde hulpmiddel.")
+            kind = body.get("format")
+            if kind is not None and (not isinstance(kind, str) or kind not in FORMATS or tool != "documents"):
+                raise ValueError("Onbekend documentformaat.")
+            project = body.get("project")
+            if project is not None and (type(project) is not int
+                                        or not self.server.store.query("SELECT id FROM projects WHERE id=?", project)):
+                raise ValueError("Dit project is niet meer beschikbaar.")
+            self.send(202, {"id": engine.submit(conversation, prompt, tool, mode, upload, kind, project)})
             return
         if path == "/api/control":
             task = body.get("id")
@@ -211,6 +283,137 @@ class Handler(BaseHTTPRequestHandler):
             engine.control(key(task) if task is not None else None, action)
         elif path == "/api/desktop-setup" and self.server.setup:
             self.server.setup.install()
+        elif path == "/api/resources":
+            if body.get("action") == "cancel":
+                self.server.resources.cancel(body["id"])
+            else:
+                self.server.resources.start(body["id"])
+        elif path == "/api/browser":
+            self.send(200, read_page(clean(body.get("url"), 2048)))
+            return
+        elif path == "/api/browser-open" and self.server.launcher:
+            address = website(clean(body.get("url"), 2048))
+            subprocess.Popen([self.server.launcher, "--browse", address, "browser"], creationflags=NO_CONSOLE)
+        elif path == "/api/computer" and self.server.desktop:
+            self.send(200, automate(body))
+            return
+        elif path == "/api/note-search":
+            self.send(200, notes_search(self.server.store, self.server.resources, clean(body.get("query"), 800)))
+            return
+        elif path == "/api/background" and self.server.desktop:
+            if type(body.get("enabled")) is not bool:
+                raise ValueError("Kies of Jesse in de achtergrond blijft draaien.")
+            self.server.store.write("INSERT OR REPLACE INTO settings VALUES('background',?)",
+                                    "1" if body["enabled"] else "0")
+        elif path == "/api/graphics" and self.server.desktop:
+            if type(body.get("enabled")) is not bool:
+                raise ValueError("Kies of je Vulkan-versnelling wilt gebruiken.")
+            self.server.store.write("INSERT OR REPLACE INTO settings VALUES('vulkan',?)",
+                                    "1" if body["enabled"] else "0")
+            if body["enabled"]:
+                self.server.resources.start("vulkan")
+        elif path == "/api/plugins" and self.server.launcher:
+            name = clean(body.get("name"), 90)
+            code = base64.b64decode(body["data"], validate=True)
+            if len(code) > 2 * 1024 ** 2 or not code.startswith(b"\0asm\x01\0\0\0"):
+                raise ValueError("Gebruik een WebAssembly/WASI-module van maximaal 2 MB.")
+            path = self.server.plugins / uuid.uuid4().hex
+            path.with_suffix(".wasm").write_bytes(code)
+            path.with_suffix(".name").write_text(name, encoding="utf-8")
+        elif path == "/api/plugin-run" and self.server.launcher:
+            source = self.server.plugins / (key(body.get("id")) + ".wasm")
+            text = body.get("text", "")
+            if not isinstance(text, str) or len(text.encode()) > 16000 or not source.is_file():
+                raise ValueError("Kies een beschikbare plugin en gebruik maximaal 16 kB invoer.")
+            try:
+                response = subprocess.run([self.server.launcher, "--run-plugin", str(source)],
+                                          input=text.encode(), capture_output=True, timeout=10,
+                                          creationflags=NO_CONSOLE)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValueError("De plugin kon niet worden uitgevoerd.") from exc
+            if response.returncode:
+                raise ValueError("De plugin is gestopt. Controleer of het een WASI-opdrachtregelmodule is.")
+            self.send(200, {"text": response.stdout.decode("utf-8", "replace")})
+            return
+        elif path == "/api/projects":
+            self.server.store.write("INSERT INTO projects(name,created) VALUES(?,?)",
+                                    clean(body.get("name"), 90), now())
+        elif path == "/api/project-chats":
+            conversation = key(body.get("conversation"))
+            project = body.get("project")
+            if not self.server.store.query("SELECT id FROM conversations WHERE id=?", conversation):
+                raise ValueError("Dit gesprek bestaat nog niet.")
+            if project is None:
+                self.server.store.write("DELETE FROM project_chats WHERE conversation=?", conversation)
+            elif type(project) is int and self.server.store.query("SELECT id FROM projects WHERE id=?", project):
+                self.server.store.write("INSERT INTO project_chats VALUES(?,?) ON CONFLICT(conversation) "
+                                        "DO UPDATE SET project=excluded.project", conversation, project)
+            else:
+                raise ValueError("Onbekend project.")
+        elif path == "/api/schedules":
+            due, period = body.get("due"), body.get("period")
+            if (type(due) is not int or due < int(time.time()) - 5
+                    or type(period) is not int or period not in (0, 3600, 86400, 604800)):
+                raise ValueError("Kies een geldig toekomstig tijdstip en herhaling.")
+            self.server.store.write("INSERT INTO schedules(name,prompt,period,due) VALUES(?,?,?,?)",
+                                    clean(body.get("name"), 90), clean(body.get("prompt"), 6000), period, due)
+            self.server.workspace.wakeup.set()
+        elif path == "/api/backup":
+            backup = self.server.workspace.backup()
+            self.send(200, {"name": backup.name})
+            return
+        elif path == "/api/accounts" and self.server.desktop:
+            name, url = clean(body.get("name"), 90), website(clean(body.get("url"), 2048), https_only=True)
+            username, secret = body.get("username"), body.get("password")
+            if not isinstance(username, str) or len(username) > 254:
+                raise ValueError("Ongeldige gebruikersnaam.")
+            if not isinstance(secret, str) or not 1 <= len(secret) <= 1500 or "\0" in secret:
+                raise ValueError("Ongeldig wachtwoord.")
+            with self.server.store.connect() as db:
+                saved = db.execute("INSERT INTO accounts(name,url,username,secret) VALUES(?,?,?,?)",
+                                   (name, url, username, crypt(secret.encode(), True)))
+                if body.get("can_fill") is True:
+                    db.execute("INSERT INTO account_permissions VALUES(?)", (saved.lastrowid,))
+        elif path == "/api/account-action" and self.server.desktop:
+            row = self.server.store.query("SELECT url,username,secret FROM accounts WHERE id=?", int(body["id"]))
+            if not row:
+                raise ValueError("Account bestaat niet meer.")
+            account = row[0]
+            action = body.get("action")
+            if action in ("open", "fill"):
+                if not self.server.launcher:
+                    raise ValueError("De Jesse-browser is niet beschikbaar.")
+                fill = action == "fill"
+                if fill and not self.server.store.query("SELECT account FROM account_permissions WHERE account=?",
+                                                        int(body["id"])):
+                    raise ValueError("Voor dit account is automatisch invullen niet toegestaan.")
+                mode = "fill-account" if fill else "account"
+                process = subprocess.Popen([self.server.launcher, "--browse", account["url"], mode],
+                                           stdin=subprocess.PIPE if fill else subprocess.DEVNULL,
+                                           creationflags=NO_CONSOLE)
+                if fill:
+                    data = json.dumps({"username": account["username"],
+                                       "password": crypt(account["secret"], False).decode("utf-8")},
+                                     ensure_ascii=False).encode()
+                    with process.stdin:
+                        process.stdin.write(data)
+            elif action == "username":
+                put_on_clipboard(account["username"])
+            elif action == "password":
+                put_on_clipboard(crypt(account["secret"], False).decode("utf-8"))
+            else:
+                raise ValueError("Onbekende accountactie.")
+        elif path == "/api/account-permission" and self.server.desktop:
+            account = body.get("id")
+            enabled = body.get("enabled")
+            if type(account) is not int or type(enabled) is not bool or not self.server.store.query(
+                "SELECT id FROM accounts WHERE id=?", account,
+            ):
+                raise ValueError("Onbekend account of machtiging.")
+            if enabled:
+                self.server.store.write("INSERT OR IGNORE INTO account_permissions VALUES(?)", account)
+            else:
+                self.server.store.write("DELETE FROM account_permissions WHERE account=?", account)
         elif path == "/api/notes":
             note_id, text = body.get("id"), clean(body.get("text"), 2000)
             if note_id is None:
@@ -227,6 +430,16 @@ class Handler(BaseHTTPRequestHandler):
             self.server.engine.delete(key(path.rsplit("/", 1)[-1]))
         elif path.startswith("/api/notes/"):
             self.server.store.write("DELETE FROM notes WHERE id=?", int(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/api/projects/"):
+            self.server.store.write("DELETE FROM projects WHERE id=?", int(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/api/schedules/"):
+            self.server.store.write("DELETE FROM schedules WHERE id=?", int(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/api/accounts/") and self.server.desktop:
+            self.server.store.write("DELETE FROM accounts WHERE id=?", int(path.rsplit("/", 1)[-1]))
+        elif path.startswith("/api/plugins/") and self.server.launcher:
+            file = self.server.plugins / key(path.rsplit("/", 1)[-1])
+            file.with_suffix(".wasm").unlink(missing_ok=True)
+            file.with_suffix(".name").unlink(missing_ok=True)
         else:
             self.send(404, {"error": "Onbekend pad."})
             return
@@ -251,9 +464,14 @@ def read_attachment(value):
     if not isinstance(value, dict):
         raise ValueError("Ongeldige bijlage.")
     mime = value.get("type")
-    if mime not in ("text/plain", "image/png", "image/jpeg"):
-        raise ValueError("Gebruik een TXT-, PNG- of JPEG-bestand.")
     data = base64.b64decode(value["data"], validate=True)
+    demuxer = media_format(data, mime)
+    if demuxer:
+        if len(data) > 20 * 1024 * 1024:
+            raise ValueError("Audio- en videobijlagen mogen maximaal 20 MB zijn.")
+        return {"type": mime, "data": data, "demuxer": demuxer}
+    if mime not in ("text/plain", "image/png", "image/jpeg"):
+        raise ValueError("Gebruik TXT, PNG, JPEG, WAV, MP3, MP4, OGG, FLAC of WEBM.")
     if mime == "text/plain":
         if len(data) > 12000:
             raise ValueError("Tekstbijlagen mogen maximaal 12 kB zijn.")
@@ -264,6 +482,20 @@ def read_attachment(value):
         raise ValueError("Gebruik een geldige afbeelding van maximaal 6 MB.")
     return {"type": mime, "data": data}
 
+
+def media_format(data, mime):
+    if not isinstance(mime, str) or not mime.startswith(("audio/", "video/")):
+        return None
+    if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+        return "wav"
+    if data.startswith(b"ID3") or len(data) > 2 and data[0] == 255 and data[1] & 224 == 224:
+        return "mp3"
+    if data[4:8] == b"ftyp":
+        return "mov"
+    for prefix, kind in ((b"OggS", "ogg"), (b"fLaC", "flac"), (b"\x1aE\xdf\xa3", "matroska")):
+        if data.startswith(prefix):
+            return kind
+    return None
 
 @contextmanager
 def lock_directory(data):

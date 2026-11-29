@@ -36,10 +36,42 @@ class Store:
                 CREATE TABLE IF NOT EXISTS notes(
                     id INTEGER PRIMARY KEY, text TEXT NOT NULL, updated TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS projects(
+                    id INTEGER PRIMARY KEY, name TEXT NOT NULL, created TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS project_chats(
+                    conversation TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+                    project INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS schedules(
+                    id INTEGER PRIMARY KEY, name TEXT NOT NULL, prompt TEXT NOT NULL,
+                    period INTEGER NOT NULL, due INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS scheduled_runs(
+                    task TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                    schedule INTEGER REFERENCES schedules(id) ON DELETE SET NULL
+                );
+                CREATE TABLE IF NOT EXISTS accounts(
+                    id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL,
+                    username TEXT NOT NULL, secret BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS account_permissions(
+                    account INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS note_vectors(
+                    note INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+                    digest TEXT NOT NULL, vector TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             """)
+            db.execute("DELETE FROM events WHERE task IN (SELECT t.id FROM tasks t "
+                       "JOIN scheduled_runs r ON t.id=r.task WHERE t.state='running')")
+            db.execute("UPDATE tasks SET state='queued',detail=NULL WHERE state='running' "
+                       "AND id IN (SELECT task FROM scheduled_runs)")
             db.execute(
                 "UPDATE tasks SET state='interrupted', detail=?, updated=? "
-                "WHERE state IN ('queued','running','paused','stopping')",
+                "WHERE state IN ('queued','running','paused','stopping') "
+                "AND (state!='queued' OR id NOT IN (SELECT task FROM scheduled_runs))",
                 ("De app is herstart. Dien de opdracht opnieuw in.", now()),
             )
 
@@ -69,9 +101,15 @@ class Store:
     def status(self, task, state, detail=None):
         self.write("UPDATE tasks SET state=?,detail=?,updated=? WHERE id=?", state, detail, now(), task)
 
-    def submit(self, task, conversation, prompt, tool):
+    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None):
         stamp = now()
         with self.connect() as db:
+            if schedule:
+                schedule_id, old_due, next_due = schedule
+                result = db.execute("UPDATE schedules SET due=?, enabled=? WHERE id=? AND enabled=1 AND due=?",
+                                    (next_due or old_due, int(next_due is not None), schedule_id, old_due))
+                if not result.rowcount:
+                    return False
             db.execute(
                 "INSERT INTO conversations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
                 (conversation, prompt.splitlines()[0][:65], stamp),
@@ -82,6 +120,12 @@ class Store:
                 "INSERT INTO tasks(id,conversation,prompt,tool,state,created,updated) VALUES(?,?,?,?,'queued',?,?)",
                 (task, conversation, prompt, tool, stamp, stamp),
             )
+            if project is not None:
+                db.execute("INSERT INTO project_chats VALUES(?,?) ON CONFLICT(conversation) "
+                           "DO UPDATE SET project=excluded.project", (conversation, project))
+            if schedule:
+                db.execute("INSERT INTO scheduled_runs VALUES(?,?)", (task, schedule_id))
+            return True
 
     def finish(self, task, conversation, text, artifact):
         with self.connect() as db:

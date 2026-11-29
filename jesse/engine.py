@@ -8,6 +8,7 @@ from collections import deque
 from urllib.error import HTTPError
 
 from .computer import parse_command, perform
+from .documents import format_for
 from .providers import image_context
 from .tools import TOOLS, Stopped, execute
 
@@ -27,7 +28,7 @@ Examples:
 CREATION = r"maak|genereer|ontwerp|schrijf|creëer|lever|create|generate|make|design|write|render"
 INTENTS = {
     "images": r"afbeelding|image|foto|photo|illustratie|illustration|poster|logo",
-    "documents": r"document|bestand|downloadbaar|downloadable|rapport|report|pdf",
+    "documents": r"document|bestand|downloadbaar|downloadable|rapport|report|pdf|docx|worddocument|word|excel|werkblad|spreadsheet|xlsx|pptx|powerpoint|presentatie|slides",
     "audio": r"voice.over|wav|spraakbestand|spraakopname|spoken audio|audiobestand",
 }
 PREPARE = {
@@ -42,6 +43,15 @@ PREPARE = {
 
 
 def explicit_tool(prompt):
+    if re.match(r"^(?:transcribeer|transcribe|zet (?:mijn |deze )?opname om in tekst)\b", prompt, re.I):
+        return "transcript"
+    if re.match(r"^(?:maak|genereer|create|make)\b.{0,65}\b(?:workflow|zip-pakket|pakket met pdf en voice-over)\b",
+                prompt, re.I):
+        return "workflow"
+    if re.match(r"^(?:maak|genereer|create|make)\b.{0,65}\b(?:video|mp4|filmpje)\b", prompt, re.I):
+        return "video"
+    if re.match(r"^(?:maak|genereer|compose|create|make)\b.{0,65}\b(?:muziek|music|melodie|soundtrack)\b", prompt, re.I):
+        return "music"
     for tool, nouns in INTENTS.items():
         if re.search(rf"^(?:graag |please )?(?:{CREATION})\b[^.\n]{{0,80}}?\b(?:{nouns})\b",
                      prompt, re.IGNORECASE):
@@ -52,26 +62,38 @@ def explicit_tool(prompt):
 
 
 class Engine:
-    def __init__(self, store, models, folder, computer=False):
+    def __init__(self, store, models, folder, computer=False, resources=None):
         self.store, self.models, self.folder = store, models, folder
         self.computer = computer
+        self.resources = resources
         self.pending = deque()
         self.active = {}
         self.condition = threading.Condition()
+        for row in store.query("""
+            SELECT t.id,t.conversation,t.prompt,t.tool FROM tasks t
+            JOIN scheduled_runs r ON t.id=r.task WHERE t.state='queued' ORDER BY t.rowid
+        """):
+            self.enqueue({"id": row["id"], "conversation": row["conversation"], "prompt": row["prompt"],
+                          "tool": row["tool"], "mode": "auto", "attachment": None,
+                          "paused": False, "stopped": False, "running": False, "scheduled": True, "kind": None})
         self.worker = threading.Thread(target=self.work, name="jesse-worker", daemon=True)
         self.worker.start()
 
-    def submit(self, conversation, prompt, tool, mode, attachment):
+    def enqueue(self, job):
+        self.active[job["id"]] = job
+        self.pending.append(job)
+
+    def submit(self, conversation, prompt, tool, mode, attachment, kind=None, project=None, schedule=None):
         task = uuid.uuid4().hex
         with self.condition:
             if any(j["conversation"] == conversation for j in self.active.values()):
                 raise ValueError("Dit gesprek heeft al een actieve taak.")
-            self.store.submit(task, conversation, prompt, tool)
+            if not self.store.submit(task, conversation, prompt, tool, project=project, schedule=schedule):
+                return None
             job = {"id": task, "conversation": conversation, "prompt": prompt,
                    "tool": tool, "mode": mode, "attachment": attachment, "paused": False,
-                   "stopped": False, "running": False}
-            self.active[task] = job
-            self.pending.append(job)
+                   "stopped": False, "running": False, "kind": kind, "scheduled": bool(schedule)}
+            self.enqueue(job)
             self.condition.notify_all()
         return task
 
@@ -135,7 +157,19 @@ class Engine:
         try:
             check()
             tool, content = job["tool"], prompt
-            computer_action = parse_command(prompt) if self.computer and not tool and not job["attachment"] else None
+            attachment = job["attachment"]
+            doc_format = job.get("kind") or format_for(prompt)
+            scheduled = job["scheduled"]
+            direct = explicit_tool(prompt) if not tool and not scheduled else None
+            if not tool and direct in ("video", "music", "transcript", "workflow"):
+                tool = direct
+                literal = re.search(r"\b(?:tekst|text)\s*:\s*(.+)$", prompt, re.I | re.S)
+                if literal:
+                    content = literal[1].strip()
+            if not tool and attachment and attachment.get("demuxer"):
+                tool = "transcript"
+            computer_action = (parse_command(prompt)
+                               if self.computer and not tool and not attachment and not scheduled else None)
             if computer_action:
                 self.store.write("UPDATE tasks SET tool='computer' WHERE id=?", task)
                 kind, label, _ = computer_action
@@ -146,7 +180,6 @@ class Engine:
                 result, artifact = perform(computer_action, self.folder / f"{task}.png")
                 event("step", {"text": "Computeropdracht afgerond", "stage": 5})
             elif tool is None:
-                attachment = job["attachment"]
                 rows = self.store.query(
                     "SELECT role,text AS content FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 14",
                     conversation,
@@ -177,9 +210,9 @@ class Engine:
                          if terms else [])
                 matches = [n["text"][:600] for n in notes
                            if terms.intersection(re.findall(r"\w+", n["text"].lower()))][:3]
-                if not attachment:
+                if not attachment and not scheduled:
                     event("step", {"text": "Opdracht analyseren", "stage": 1})
-                    tool = explicit_tool(prompt)
+                    tool = direct
                     if (tool is None and re.search(r"\b(?:" + "|".join(INTENTS.values()) + r")\b", prompt, re.I)
                             and re.search(rf"\b(?:{CREATION}|maken|genereren|schrijven|need|nodig)\b", prompt, re.I)):
                         try:
@@ -187,7 +220,7 @@ class Engine:
                                 {"role": "system", "content": ROUTER}, history[-1],
                             ], structured=True, publish=False)
                             selected = json.loads(routing).get("tool")
-                            if isinstance(selected, str) and selected in TOOLS:
+                            if isinstance(selected, str) and selected in PREPARE:
                                 tool = selected
                         except (ValueError, AttributeError, RuntimeError):
                             pass
@@ -196,8 +229,13 @@ class Engine:
                         literal = re.search(rf"\b(?:{marker})\s*:\s*(.+)$", prompt, re.I | re.S)
                         content = literal[1].strip().strip('"“”') if literal else ""
                         if not content:
+                            preparation = PREPARE[tool]
+                            if tool == "documents" and doc_format == "xlsx":
+                                preparation += " Geef de gegevens als CSV, met een kopregel en zonder Markdown."
+                            if tool == "documents" and doc_format == "pptx":
+                                preparation += " Begin elke dia met een korte titel en scheid dia's met een lege regel."
                             content = self.infer(job, candidates, [
-                                {"role": "system", "content": PREPARE[tool]}, *history[-5:],
+                                {"role": "system", "content": preparation}, *history[-5:],
                             ], publish=False)[:12000]
                 if tool is None:
                     check()
@@ -226,13 +264,22 @@ class Engine:
                 event("navigate", {"view": tool, "text": f"{meta['label']} openen", "stage": 2})
                 event("fill", {"view": tool, "input": content, "text": f"{meta['field']} invullen", "stage": 3})
                 event("execute", {"view": tool, "text": meta["button"], "stage": 4})
-                artifact = execute(tool, content, task, self.folder, check, job["mode"]).name
+                artifact = execute(
+                    tool, content, task, self.folder, check, job["mode"], kind=doc_format, upload=attachment,
+                    resources=self.resources, step=lambda text: event("step", {"text": text, "stage": 4}),
+                ).name
                 check()
                 result = {
                     "documents": "Het document is gemaakt. Je kunt het hieronder openen of downloaden.",
                     "images": "De afbeelding is gegenereerd.",
                     "audio": "De voice-over is gemaakt.",
+                    "video": "De korte video is opgeslagen als MP4.",
+                    "music": "De instrumentale compositie is gemaakt.",
+                    "transcript": "De transcriptie is opgeslagen.",
+                    "workflow": "De resultaten van de workflow staan in het ZIP-bestand.",
                 }[tool]
+                if tool == "transcript":
+                    result = "Transcriptie:\n\n" + (self.folder / artifact).read_text(encoding="utf-8")[:12000]
                 event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
                 if tool == "images" and job["tool"] is None:
                     result += self.review_image(job, prompt, artifact, event)
@@ -257,7 +304,7 @@ class Engine:
                 if state == "done":
                     self.store.finish(task, conversation, result, artifact)
                 else:
-                    for suffix in (".html", ".png", ".wav"):
+                    for suffix in (".html", ".png", ".wav", ".pdf", ".docx", ".xlsx", ".pptx", ".mp4", ".txt", ".zip"):
                         (self.folder / (task + suffix)).unlink(missing_ok=True)
                     if tool:
                         event("navigate", {"view": "chat", "text": "Terug naar de chat", "stage": 5})

@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.6.0
+
+- Browser, Windows UI Automation met markering en een DPAPI-wachtwoordkluis.
+- Beheer van gecontroleerde downloads voor Stable Diffusion, Whisper, FFmpeg, semantische zoekmodellen en Vulkan.
+- Video, instrumentale WAV, transcriptie, PDF en Office-export.
+- Projecten, semantisch geheugen, meerstapsworkflows, planning en herstel, systeemvak, WASI-plugins en automatische back-ups.
+
 ## 0.5.0
 
 - Enter verstuurt een chatbericht. Shift+Enter voegt een nieuwe regel toe.

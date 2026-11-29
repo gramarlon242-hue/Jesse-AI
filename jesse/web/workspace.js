@@ -1,0 +1,303 @@
+"use strict";
+
+const windowsWorkspace = (() => {
+  const pages = [];
+  let browsing = false;
+  let windowsTarget;
+  let resourceTimer;
+
+  function view(name) {
+    if (name === "projects") projects();
+    if (name === "models") void resources().catch(showError);
+    else clearTimeout(resourceTimer);
+    if (name === "automations") void automations().catch(showError);
+    if (name === "vault") void vault().catch(showError);
+    if (name === "plugins") void plugins().catch(showError);
+  }
+
+  function projectSet(id) {
+    state.project = id;
+    renderSession();
+    projects();
+  }
+
+  function projects() {
+    const {projects: items, conversations} = state.session;
+    const rows = items.map((item) => {
+      const row = element("div", undefined, "row");
+      const actions = element("div", undefined, "button-row");
+      actions.append(button("Nieuw gesprek in project", async () => {
+        projectSet(item.id);
+        await switchChat();
+      }), button("Huidig gesprek toevoegen", async () => {
+        await api("/api/project-chats", "POST", {conversation: state.conversation, project: item.id});
+        await refreshSession();
+        projectSet(item.id);
+      }), button("Verwijderen", async () => {
+        if (!confirm("Dit project verwijderen? Gesprekken blijven beschikbaar.")) return;
+        await api("/api/projects/" + item.id, "DELETE");
+        await refreshSession();
+        projectSet(null);
+      }, "subtle danger"));
+      row.append(element("strong", item.name), actions);
+      for (const chat of conversations.filter((c) => c.project === item.id)) {
+        row.append(button(chat.title, () => { projectSet(item.id); return switchChat(chat.id); }, "nav"));
+      }
+      return row;
+    });
+    $("#projects").replaceChildren(button("Alle gesprekken tonen", () => projectSet(null)), ...rows);
+  }
+
+  async function resources() {
+    clearTimeout(resourceTimer);
+    if (state.view !== "models") return;
+    const rows = await api("/api/resources");
+    $("#resources").replaceChildren(...rows.map((pack) => {
+      const row = element("div", undefined, "row");
+      const summaries = {ready: "Geïnstalleerd", available: "Beschikbaar", missing: "Engine ontbreekt",
+        downloading: "Bezig", failed: "Download mislukt"};
+      row.append(element("strong", pack.label), element("p", summaries[pack.state] + (
+        pack.size ? " · " + Math.round(pack.size / 1000000) + " MB" : ""
+      ), "muted"));
+      if (pack.detail) row.append(element("p", pack.detail, "content"));
+      if (pack.state !== "ready" && pack.state !== "missing") {
+        const pending = pack.state === "downloading";
+        row.append(button(pending ? "Download pauzeren" : "Downloaden", async () => {
+          await api("/api/resources", "POST", {id: pack.id, action: pending ? "cancel" : "start"});
+          await resources();
+        }));
+      }
+      return row;
+    }));
+    if (state.view === "models") resourceTimer = setTimeout(() => void resources().catch(showError), 1600);
+  }
+
+  async function read(url) {
+    if (browsing) return;
+    browsing = true;
+    showError();
+    $("#browser-page").replaceChildren(element("p", "Webpagina ophalen…", "muted"));
+    try {
+      const result = await api("/api/browser", "POST", {url});
+      pages.push(result);
+      displayPage(result);
+    } finally {
+      browsing = false;
+      if (!pages.length) $("#browser-page").replaceChildren();
+    }
+  }
+
+  function displayPage(page) {
+    $("#browser-address").value = page.url;
+    $("#browser-back").disabled = pages.length < 2;
+    $("#browser-summary").disabled = !page.text;
+    const list = element("div", undefined, "panel");
+    list.append(element("strong", page.title), element("article", page.text, "browse-copy content"));
+    const controls = element("div", undefined, "button-row");
+    for (const link of page.links.slice(0, 35)) controls.append(button(link.label, () => read(link.url)));
+    $("#browser-page").replaceChildren(list, controls);
+  }
+
+  async function automations() {
+    const data = await api("/api/workspace");
+    $("#keep-background").checked = data.background;
+    $("#schedule-list").replaceChildren(...data.schedules.map((job) => {
+      const row = element("div", undefined, "row");
+      row.append(element("strong", job.name), element("p", job.enabled ?
+        new Date(job.due * 1000).toLocaleString() : "Afgerond", "muted"));
+      row.append(button("Verwijderen", async () => {
+        await api("/api/schedules/" + job.id, "DELETE");
+        await automations();
+      }, "subtle danger"));
+      return row;
+    }));
+    $("#backup-list").replaceChildren(...data.backups.map((backup) => {
+      const row = element("div", undefined, "row");
+      row.append(element("p", new Date(backup.created * 1000).toLocaleString() + " · " +
+        Math.ceil(backup.size / 1024) + " kB", "muted"));
+      row.append(button("Download ZIP", async () => {
+        const blob = await api("/api/backups/" + backup.name);
+        const url = URL.createObjectURL(blob);
+        download(backup.name, url).click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }));
+      return row;
+    }));
+  }
+
+  async function vault() {
+    const accounts = await api("/api/accounts");
+    $("#vault-list").replaceChildren(...accounts.map((account) => {
+      const row = element("div", undefined, "row");
+      const actions = element("div", undefined, "button-row");
+      const action = (name) => api("/api/account-action", "POST", {id: account.id, action: name});
+      actions.append(button("Website openen", () => action("open")));
+      if (account.can_fill) actions.append(button("Inlogformulier invullen", () => action("fill")));
+      actions.append(button(account.can_fill ? "Invulrecht intrekken" : "Invullen toestaan", async () => {
+        await api("/api/account-permission", "POST", {id: account.id, enabled: !account.can_fill});
+        await vault();
+      }));
+      actions.append(button("Gebruikersnaam kopiëren", () => action("username")),
+        button("Wachtwoord kopiëren", async () => {
+          await action("password");
+          const notice = element("p", "Wachtwoord gekopieerd. Jesse wist het klembord na 30 seconden.", "muted");
+          row.append(notice);
+          setTimeout(() => notice.remove(), 4000);
+        }), button("Verwijderen", async () => {
+          if (!confirm("Dit account uit de kluis verwijderen?")) return;
+          await api("/api/accounts/" + account.id, "DELETE");
+          await vault();
+        }, "subtle danger"));
+      row.append(element("strong", account.name), element("p", account.url + " · " + account.username, "muted"), actions);
+      return row;
+    }));
+  }
+
+  async function plugins() {
+    const entries = await api("/api/plugins");
+    $("#plugins-list").replaceChildren(...entries.map((plugin) => {
+      const row = element("div", undefined, "panel stack");
+      const input = element("textarea");
+      input.rows = 3;
+      input.maxLength = 8000;
+      input.setAttribute("aria-label", "Invoer voor " + plugin.name);
+      const output = element("pre", undefined, "content");
+      const actions = element("div", undefined, "button-row");
+      actions.append(button("Uitvoeren", async () => {
+        const result = await api("/api/plugin-run", "POST", {id: plugin.id, text: input.value});
+        output.textContent = result.text || "De plugin is afgerond.";
+      }), button("Verwijderen", async () => {
+        if (!confirm("Deze lokale plugin verwijderen?")) return;
+        await api("/api/plugins/" + plugin.id, "DELETE");
+        await plugins();
+      }, "subtle danger"));
+      row.append(element("strong", plugin.name), input, actions, output);
+      return row;
+    }));
+  }
+
+  async function windowsList() {
+    const result = await api("/api/computer", "POST", {action: "windows"});
+    $("#windows-controls").replaceChildren();
+    $("#windows-list").replaceChildren(...result.windows.map((window) => button(window.title, () => inspect(window.id))));
+  }
+
+  async function inspect(id) {
+    windowsTarget = id;
+    const info = await api("/api/computer", "POST", {action: "inspect", window: id});
+    const title = element("h2", info.title);
+    const contents = info.controls.map((control) => {
+      const row = element("div", undefined, "row");
+      const actions = element("div", undefined, "button-row");
+      async function run(action, text) {
+        await api("/api/computer", "POST", {action, window: id, element: control.id, label: control.label,
+          highlight: $("#windows-highlight").checked, text});
+        if (windowsTarget === id) await inspect(id);
+      }
+      if (control.click) actions.append(button("Klik", () => run("click")));
+      if (control.write) {
+        const text = element("input");
+        text.maxLength = 4000;
+        text.setAttribute("aria-label", "Tekst voor " + control.label);
+        actions.append(text, button("Invullen", () => run("write", text.value)));
+      }
+      row.append(element("strong", control.label), actions);
+      return row;
+    });
+    $("#windows-controls").replaceChildren(title, ...contents);
+  }
+
+  function form(selector, run) {
+    $(selector).addEventListener("submit", (event) => {
+      event.preventDefault();
+      showError();
+      void run(event.currentTarget).catch(showError);
+    });
+  }
+
+  form("#project-form", async (formNode) => {
+    await api("/api/projects", "POST", {name: $("#project-name").value});
+    formNode.reset();
+    await refreshSession();
+    projects();
+  });
+  form("#browser-form", () => read($("#browser-address").value));
+  $("#browser-interactive").addEventListener("click", () => {
+    void api("/api/browser-open", "POST", {url: $("#browser-address").value}).catch(showError);
+  });
+  $("#browser-back").addEventListener("click", () => {
+    if (pages.length < 2) return;
+    pages.pop();
+    displayPage(pages.at(-1));
+  });
+  $("#browser-summary").addEventListener("click", () => {
+    const page = pages.at(-1);
+    if (!page) return;
+    const contents = new TextEncoder().encode(page.title + "\n" + page.url + "\n\n" + page.text.slice(0, 3600));
+    const file = new File([contents], "webpagina.txt", {type: "text/plain"});
+    showView("chat");
+    void attach(file).then(() => {
+      $("#prompt").value = "Vat deze webpagina samen en vermeld de bron.";
+      $("#prompt").focus();
+    }).catch(showError);
+  });
+  form("#schedule-form", async (formNode) => {
+    const due = Math.floor(new Date($("#schedule-time").value).getTime() / 1000);
+    await api("/api/schedules", "POST", {name: $("#schedule-name").value, prompt: $("#schedule-prompt").value,
+      due, period: Number($("#schedule-repeat").value)});
+    formNode.reset();
+    await automations();
+  });
+  $("#keep-background").addEventListener("change", (event) => {
+    void api("/api/background", "POST", {enabled: event.target.checked}).catch((error) => {
+      event.target.checked = !event.target.checked;
+      showError(error);
+    });
+  });
+  $("#use-vulkan").addEventListener("change", (event) => {
+    const control = event.target;
+    void api("/api/graphics", "POST", {enabled: control.checked}).then(resources).catch((error) => {
+      control.checked = !control.checked;
+      showError(error);
+    });
+  });
+  form("#semantic-form", async () => {
+    const list = $("#semantic-results");
+    list.replaceChildren(element("p", "Notities lokaal doorzoeken…", "muted"));
+    try {
+      const rows = await api("/api/note-search", "POST", {query: $("#semantic-query").value});
+      list.replaceChildren(...(rows.length ? rows.map((row) => element("p", row.text, "row content"))
+        : [element("p", "Geen notities beschikbaar.", "muted")]));
+    } catch (error) {
+      list.replaceChildren();
+      throw error;
+    }
+  });
+  form("#plugin-form", async (formNode) => {
+    const file = $("#plugin-file").files[0];
+    if (!file || file.size > 2 * 1024 * 1024) throw new Error("Kies een WASM-bestand van maximaal 2 MB.");
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(new Error("Het pluginbestand kon niet worden gelezen."));
+      reader.readAsDataURL(file);
+    });
+    await api("/api/plugins", "POST", {name: $("#plugin-name").value, data});
+    formNode.reset();
+    await plugins();
+  });
+  $("#backup-create").addEventListener("click", () => {
+    void api("/api/backup", "POST", {}).then(automations).catch(showError);
+  });
+  form("#vault-form", async (formNode) => {
+    const pending = api("/api/accounts", "POST", {name: $("#vault-name").value, url: $("#vault-url").value,
+      username: $("#vault-user").value, password: $("#vault-password").value,
+      can_fill: $("#vault-fill").checked});
+    $("#vault-password").value = "";
+    await pending;
+    formNode.reset();
+    await vault();
+  });
+  $("#windows-refresh").addEventListener("click", () => void windowsList().catch(showError));
+  return {view};
+})();

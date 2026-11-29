@@ -4,23 +4,23 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/16270b92c23fc743e186f610b8b6c13d5771f349/v0.5.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/123f2a6026e9406f95d13a759df93c1b5007399a/v0.6.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
 De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Vanaf 0.5.0 downloadt Jesse standaard het snelle Qwen2.5 0.5B-model van circa 490 MB. Als de download niet lukt, kan Jesse een eerder gedownload Qwen2.5 1.5B-model lokaal gebruiken. Na de download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/16270b92c23fc743e186f610b8b6c13d5771f349/v0.5.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/123f2a6026e9406f95d13a759df93c1b5007399a/v0.6.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
 Wie de broncode rechtstreeks wil draaien kan `Installeren.cmd` blijven gebruiken. Meldt Jesse dat de gegevensmap in gebruik is, sluit dan de andere Jesse-sessie. De oudere ZIP-versie kan actief blijven nadat je het venster sluit. Herstart in dat geval Windows en open Jesse via het Startmenu.
 
-### Afbeeldingen inschakelen
+### Mediamodellen
 
-Installeer [ComfyUI](https://docs.comfy.org/installation/manual_install) en plaats een compatibel Stable Diffusion 1.5-checkpoint in `ComfyUI/models/checkpoints`. De standaardnaam is `v1-5-pruned-emaonly.safetensors` en het bestand is circa 4,27 GB. De [modelkaart](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) bevat de licentie en gebruiksvoorwaarden. Gebruik alleen een checkpoint uit een bron die je vertrouwt.
+Open **Modellen → Mediapakketten** om de lokale engines te downloaden of te pauzeren. Jesse kan Windows-pakketten voor Stable Diffusion, Whisper, H.264-video en semantisch zoeken binnen de app beheren. De eerste beeldgeneratie kan het Stable Diffusion-model van circa 4,3 GB ophalen. Controleer de licentievoorwaarden voor je gebruik. [Stable Diffusion-modelkaart](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)
 
-Start ComfyUI op `127.0.0.1:8188`. Gebruik bij de handmatige ComfyUI-installatie `--disable-all-custom-nodes --disable-api-nodes` om de ingebouwde lokale workflow te gebruiken. Voeg op een systeem zonder ondersteunde GPU `--cpu` toe. Voor een andere SD 1.5-bestandsnaam kun je de omgevingsvariabele `JESSE_SD_CHECKPOINT` instellen voordat je Jesse start. **Modellen** laat zien of het checkpoint bereikbaar is.
+Onder **Modellen** kun je ook het optionele Vulkan-pakket inschakelen. Het profiel wordt bij een volledige herstart toegepast. Jesse valt terug op CPU als er geen geschikte Vulkan-GPU is of de Vulkan-engine niet kan starten.
 
 ## Gebruik
 
@@ -28,9 +28,17 @@ Start ComfyUI op `127.0.0.1:8188`. Gebruik bij de handmatige ComfyUI-installatie
 - **Computeracties** werken rechtstreeks vanuit chat in de Windows-app. Je kunt bijvoorbeeld ‘Open Kladblok’, ‘Open Downloads’, ‘Open https://example.com’ en ‘Maak een screenshot’ sturen. Jesse toont de acties in zijn activiteitenpaneel en bewaart screenshots lokaal. Ondersteunde programma’s zijn Kladblok, Rekenmachine, Paint en Verkenner. De ondersteunde mappen zijn Bureaublad, Documenten en Downloads.
 - **Opdrachten** zoals “Maak een afbeelding van een rode vuurtoren bij zonsondergang” openen de juiste tab, vullen het veld in en brengen het resultaat terug naar de chat. Diezelfde tab kun je ook handmatig gebruiken.
 - Gebruik “Maak een afbeelding met prompt: …” om een beeldprompt letterlijk door te geven. Met een herkend lokaal beeldmodel kan Jesse een chatresultaat visueel vergelijken met de opdracht.
-- **Documenten** levert HTML-bestanden die je lokaal kunt openen. **Audio** maakt WAV-bestanden via een geïnstalleerde Windows-spraakstem. Op Linux gebruikt de audiotab FFmpeg met libflite en een Engelstalige stem.
+- **Documenten** exporteert HTML, PDF, Word, Excel en PowerPoint. **Audio** maakt WAV-bestanden via een geïnstalleerde Windows-spraakstem. Op Linux gebruikt de audiotab FFmpeg met libflite en een Engelstalige stem.
 - Met **Live Activity** volg je taakstatus, gebruikte modellen en tools. Pauzeren houdt Jesse tegen bij het volgende uitvoeringspunt. Ollama en ComfyUI kunnen ondertussen werk afronden dat al naar de engine is gestuurd. Bij stoppen laat Jesse resultaten vallen. ComfyUI 0.46 of nieuwer ondersteunt het onderbreken van de betreffende generatie.
 - **Geheugen** bewaart bewerkbare notities en gesprekshistorie. De JSON-export bevat notities en gesprekken. De bijbehorende bestanden download je via **Bestanden**.
+
+- **Browser** heeft een leesweergave voor publieke webpagina’s en een interactief Windows-venster met een eigen profiel. Vanuit de leesweergave kun je een pagina als bron toevoegen aan de chat.
+- **Computer** kan via Windows UI Automation zichtbare knoppen en gewone tekstvelden inspecteren, aanklikken of invullen. De optionele markering toont het geselecteerde element vóór uitvoering.
+- **Wachtwoordkluis** versleutelt geheimen voor het Windows-account. Je kunt een op voorhand toegestane invulactie expliciet starten en toestemming intrekken. Jesse dient het inlogformulier niet in.
+- **Video, Muziek en Transcriptie** leveren geanimeerde MP4, procedurele instrumentale WAV en echte Whisper-transcripten. Een MP4 kan ook een aangeleverde afbeelding gebruiken.
+- **Projecten en Workflows** groeperen gesprekken en combineren een PDF met een voice-over of transcriptie. **Geheugen** kan met het optionele Qwen-zoekmodel inhoudelijk in opgeslagen notities zoeken.
+- **Automatisering** bevat lokale geplande chatopdrachten en dagelijkse SQLite- en bestandsback-ups. Zet de achtergrondoptie aan om Jesse na het sluiten in het Windows-systeemvak te houden. Kies **Jesse AI afsluiten** in het systeemvak om de app volledig af te sluiten of een gereedstaande update toe te passen.
+- **Plugins** voert door jou gekozen WASI-modules uit in een sandbox met alleen tekstinvoer en tekstuitvoer. Geheugen en tijd worden begrensd.
 
 In de Windows-app bepaalt de prestatiemodus hoeveel tekst het lokale model kan genereren. Bij gebruik vanuit broncode bepaalt de instelling ook de volgorde van lokaal beschikbare modellen. De beeldworkflow gebruikt 12 stappen voor Snel, 20 voor Gebalanceerd en Automatisch, en 30 voor Hoge kwaliteit.
 

@@ -1,13 +1,16 @@
-import html
 import os
 import secrets
 import shutil
 import subprocess
 import time
 import uuid
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from urllib.parse import urlencode
+from zipfile import ZipFile, ZIP_DEFLATED
 
+from .documents import write_document
+from . import media
 from .providers import COMFY, NO_CONSOLE, read_json, request
 
 
@@ -15,6 +18,10 @@ TOOLS = {
     "documents": {"label": "Documenten", "field": "Documentinhoud", "button": "Document maken"},
     "images": {"label": "Afbeeldingen", "field": "Afbeeldingsprompt", "button": "Afbeelding genereren"},
     "audio": {"label": "Audio", "field": "Tekst voor voice-over", "button": "Voice-over maken"},
+    "video": {"label": "Video", "field": "Tekst voor de video", "button": "MP4 maken"},
+    "music": {"label": "Muziek", "field": "Sfeer en tempo", "button": "Muziek maken"},
+    "transcript": {"label": "Transcriptie", "field": "Opdracht", "button": "Transcriberen"},
+    "workflow": {"label": "Workflows", "field": "Tekst voor PDF en voice-over", "button": "Workflow starten"},
 }
 
 
@@ -30,28 +37,85 @@ def checkpoints():
         return []
 
 
-def execute(tool, text, task_id, folder, check, mode):
+def execute(tool, text, task_id, folder, check, mode, *, kind="html", upload=None,
+            resources=None, step=lambda _: None):
     if tool == "documents":
-        target = folder / f"{task_id}.html"
-        output = (
-            '<!doctype html><html lang="nl"><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Jesse AI · Document</title><style>'
-            'body{max-width:760px;margin:3rem auto;padding:0 1rem;color:#202a32;'
-            'font:18px/1.65 system-ui}article{white-space:pre-wrap;overflow-wrap:anywhere}'
-            '</style><article>' + html.escape(text) + '</article></html>'
-        )
+        target = folder / f"{task_id}.{kind}"
         check()
-        target.write_text(output, encoding="utf-8")
+        write_document(target, text)
     elif tool == "images":
         target = folder / f"{task_id}.png"
-        generate_image(text, target, check, mode)
+        if resources and (resources.ready("diffusion") or not checkpoints()
+                          and (os.name == "nt" or resources.executable("diffusion"))):
+            need(resources, "diffusion", check, step)
+            with TemporaryDirectory(dir=folder) as saved:
+                media.diffusion(resources, Path(saved), target, text, check, mode)
+        else:
+            generate_image(text, target, check, mode)
     elif tool == "audio":
         target = folder / f"{task_id}.wav"
         voiceover(text, target, check)
+    elif tool == "music":
+        target = folder / f"{task_id}.wav"
+        media.make_music(target, text, check)
+    elif tool in ("video", "transcript", "workflow"):
+        target = folder / f"{task_id}.{'mp4' if tool == 'video' else 'txt' if tool == 'transcript' else 'zip'}"
+        with TemporaryDirectory(dir=folder) as saved:
+            workspace = Path(saved)
+            if tool == "video":
+                if upload and upload["type"] not in ("image/png", "image/jpeg"):
+                    raise RuntimeError("Voeg voor deze video een PNG- of JPEG-afbeelding toe.")
+                need(resources, "ffmpeg", check, step)
+                media.make_video(resources, workspace, target, text, check, upload["data"] if upload else None)
+            elif tool == "transcript" or upload:
+                if not upload or not upload.get("demuxer"):
+                    raise RuntimeError("Voeg een ondersteund audio- of videobestand toe.")
+                need(resources, "ffmpeg", check, step)
+                need(resources, "whisper", check, step)
+                step("Spraak herkennen")
+                text = media.transcribe(resources, workspace, upload, check)
+                if tool == "transcript":
+                    target.write_text(text, encoding="utf-8")
+                else:
+                    package_workflow(target, workspace, text, check, step, narration=False)
+            else:
+                package_workflow(target, workspace, text, check, step, narration=True)
     else:
         raise ValueError("Onbekende tool.")
     return target
+
+
+def need(resources, name, check, step):
+    if resources and resources.ready(name):
+        return
+    if not resources:
+        raise RuntimeError("De lokale media-engine is niet beschikbaar.")
+    step("Mediapakket voorbereiden")
+    resources.start(name)
+    while True:
+        check()
+        row = next(item for item in resources.status() if item["id"] == name)
+        if row["state"] == "ready":
+            return
+        if row["state"] in ("failed", "available", "missing"):
+            raise RuntimeError(row["detail"] or "Het mediapakket is niet beschikbaar.")
+        time.sleep(0.6)
+
+
+def package_workflow(target, workspace, text, check, step, narration):
+    step("PDF maken")
+    pdf = workspace / "document.pdf"
+    write_document(pdf, text)
+    companion = workspace / ("voice-over.wav" if narration else "transcript.txt")
+    if narration:
+        step("Voice-over maken")
+        voiceover(text, companion, check)
+    else:
+        companion.write_text(text, encoding="utf-8")
+    check()
+    with ZipFile(target, "w", ZIP_DEFLATED) as bundle:
+        for path in (pdf, companion):
+            bundle.write(path, path.name)
 
 
 def generate_image(prompt, target, check, mode):
@@ -128,7 +192,9 @@ def voiceover(text, target, check):
     try:
         if os.name == "nt":
             script = Path(__file__).with_name("speech.ps1")
-            command = ["powershell.exe", "-NoProfile", "-File", str(script), str(source), str(target)]
+            script_text = script.read_text(encoding="utf-8")
+            command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                       "& {" + script_text + "} -InputFile $env:JESSE_VOICE_INPUT -OutputFile $env:JESSE_VOICE_OUTPUT"]
         else:
             ffmpeg = shutil.which("ffmpeg")
             if not ffmpeg:
@@ -137,7 +203,9 @@ def voiceover(text, target, check):
                        "-i", f"flite=textfile={source.name}:voice=slt", target.name]
         with subprocess.Popen(command, cwd=target.parent, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              creationflags=NO_CONSOLE) as process:
+                              creationflags=NO_CONSOLE,
+                              env={**os.environ, "JESSE_VOICE_INPUT": str(source.resolve()),
+                                   "JESSE_VOICE_OUTPUT": str(target.resolve())}) as process:
             try:
                 deadline = time.monotonic() + 120
                 while process.poll() is None:

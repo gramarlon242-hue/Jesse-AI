@@ -10,16 +10,23 @@ const states = {
 const labels = {
   chat: "Chat", activity: "Live Activity", files: "Bestanden", images: "Afbeeldingen",
   audio: "Audio", documents: "Documenten", notes: "Geheugen", models: "Modellen", computer: "Computer",
+  projects: "Projecten", automations: "Automatisering", browser: "Browser", vault: "Wachtwoordkluis",
+  video: "Video", music: "Muziek", transcript: "Transcriptie", workflow: "Workflows",
+  plugins: "Plugins",
 };
 const descriptions = {
-  documents: "Maak een downloadbaar HTML-document dat je lokaal kunt openen.",
-  images: "Genereer een afbeelding met je lokale ComfyUI-installatie.",
+  documents: "Maak HTML, PDF, Word, Excel of PowerPoint. Gebruik CSV-tekst voor Excel en scheid dia’s met lege regels.",
+  images: "Genereer een afbeelding met een lokaal model. De modeldownload staat onder Modellen.",
   audio: "Zet tekst om in een WAV-bestand met de lokale spraakengine.",
+  video: "Maak een korte MP4 met tekst, een eenvoudige animatie en eventueel een afbeelding.",
+  music: "Maak instrumentale muziek. Geef een sfeer of een tempo op, bijvoorbeeld rustig, 80 BPM.",
+  transcript: "Voeg audio of video toe en laat de lokale Whisper-engine de spraak uitschrijven.",
+  workflow: "Bundel een PDF en voice-over. Met een audiobijlage bundelt Jesse een transcriptie en PDF.",
 };
 const state = {
   view: "chat", conversation: crypto.randomUUID().replaceAll("-", ""), history: [],
   session: null, watch: null, notesEditing: null, attachment: null, loading: false, liveSignature: null,
-  modelCount: 0, setup: null,
+  modelCount: 0, setup: null, project: null,
 };
 const artifactUrls = new Map();
 
@@ -47,7 +54,7 @@ async function api(path, method = "GET", body) {
     const failure = await response.json().catch(() => ({}));
     throw new Error(failure.error || "Jesse is tijdelijk onbereikbaar.");
   }
-  return path.startsWith("/api/file/") ? response.blob() : response.json();
+  return path.startsWith("/api/file/") || path.startsWith("/api/backups/") ? response.blob() : response.json();
 }
 
 function showError(error) {
@@ -72,6 +79,7 @@ function showView(view, automatic = false) {
   if (view === "models") void refreshModels().catch(showError);
   if (view === "files") renderFiles();
   if (view === "chat") scrollChat();
+  windowsWorkspace.view(view);
 }
 
 function makeToolViews(tools) {
@@ -87,15 +95,37 @@ function makeToolViews(tools) {
     input.rows = name === "documents" ? 11 : 6;
     input.required = true;
     input.maxLength = 12000;
+    if (name === "transcript") input.value = "Transcribeer deze opname.";
+    let format, file;
     const actions = element("div", undefined, "button-row");
     const submit = element("button", tool.button, "primary");
     submit.type = "submit";
     submit.id = "run-" + name;
     actions.append(submit);
-    form.append(label, input, actions);
+    form.append(label, input);
+    if (name === "documents") {
+      format = element("select");
+      format.setAttribute("aria-label", "Documentformaat");
+      for (const [value, title] of [["html", "HTML"], ["pdf", "PDF"], ["docx", "Word"], ["xlsx", "Excel"],
+        ["pptx", "PowerPoint"]]) {
+        format.add(new Option(title, value));
+      }
+      form.append(format);
+    }
+    if (["video", "transcript", "workflow"].includes(name)) {
+      file = element("input");
+      file.type = "file";
+      file.accept = name === "video" ? "image/png,image/jpeg" : "audio/*,video/*";
+      file.required = name === "transcript";
+      file.setAttribute("aria-label", name === "video" ? "Afbeelding toevoegen" : "Opname toevoegen");
+      form.append(file);
+    }
+    form.append(actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      void submitTask(input.value, name).catch(showError);
+      void encodeAttachment(file?.files[0]).then((upload) => submitTask(input.value, name, {
+        upload, format: format?.value,
+      })).catch(showError);
     });
     const result = element("div", undefined, "list");
     result.id = "result-" + name;
@@ -108,6 +138,9 @@ async function refreshModels() {
   const data = await api("/api/models");
   state.modelCount = data.models.length;
   if (data.desktop_setup) state.setup = data.desktop_setup;
+  $("#use-vulkan").checked = data.vulkan === true;
+  $("#graphics-status").textContent = data.desktop_setup?.device ?
+    "Actief: " + data.desktop_setup.device : "";
   renderSetup();
   const target = $("#models");
   const h = data.hardware;
@@ -128,7 +161,8 @@ async function refreshModels() {
       : "Start Ollama met een geïnstalleerd lokaal model.", "row"),
   ]), element("div", data.checkpoints.length
     ? "ComfyUI checkpoints · " + data.checkpoints.join(", ")
-    : "Geen lokaal ComfyUI-checkpoint gevonden. Raadpleeg de README voor installatie.", "row"));
+    : state.session?.desktop ? "De lokale beeldengine is beschikbaar via Mediapakketten."
+      : "Geen lokaal ComfyUI-checkpoint gevonden.", "row"));
 }
 
 function renderSetup() {
@@ -193,6 +227,11 @@ function artifact(name) {
       audio.controls = true;
       audio.src = url;
       wrap.append(audio);
+    } else if (name.endsWith(".mp4")) {
+      const video = element("video", undefined, "media-output");
+      video.controls = true;
+      video.src = url;
+      wrap.append(video);
     }
     wrap.append(download(name, url));
   }).catch((error) => { wrap.textContent = error.message; });
@@ -241,7 +280,8 @@ function renderMessages() {
 
 function renderSession() {
   const {conversations, tasks, notes} = state.session;
-  $("#history").replaceChildren(...conversations.map((item) => {
+  $("#history").replaceChildren(...conversations.filter((item) => state.project === null ||
+    item.project === state.project || item.id === state.conversation).map((item) => {
     const row = element("div", undefined, "history-row");
     row.append(button(item.title, () => switchChat(item.id),
       item.id === state.conversation ? "nav current" : "nav"));
@@ -475,7 +515,7 @@ async function watch(id, replay = false) {
   }
 }
 
-async function submitTask(prompt, tool = null) {
+async function submitTask(prompt, tool = null, options = {}) {
   if (state.loading) return;
   if (!tool && state.setup && state.setup.state !== "done") return;
   state.loading = true;
@@ -485,7 +525,9 @@ async function submitTask(prompt, tool = null) {
   try {
     const data = await api("/api/tasks", "POST", {
       conversation, prompt, tool, mode: $("#mode").value,
-      attachment: tool ? null : state.attachment,
+      attachment: tool ? options.upload : state.attachment,
+      format: options.format,
+      project: state.project,
     });
     if (state.conversation === conversation) {
       state.history.push({role: "user", text: prompt.trim()});
@@ -511,13 +553,17 @@ function clearAttachment() {
   $("#attachment-name").replaceChildren();
 }
 
-async function attach(file) {
-  if (!file) return;
-  const type = file.type || (/\.txt$/i.test(file.name) ? "text/plain" : "");
-  if (!["text/plain", "image/png", "image/jpeg"].includes(type)) {
-    throw new Error("Gebruik een TXT-, PNG- of JPEG-bestand.");
+async function encodeAttachment(file) {
+  if (!file) return null;
+  const extensions = {txt: "text/plain", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+    wav: "audio/wav", m4a: "audio/mp4", mp3: "audio/mpeg", mp4: "video/mp4",
+    ogg: "audio/ogg", flac: "audio/flac", webm: "video/webm"};
+  const type = extensions[file.name.split(".").pop().toLowerCase()] || file.type;
+  const media = /^(audio|video)\//.test(type);
+  if (!media && !["text/plain", "image/png", "image/jpeg"].includes(type)) {
+    throw new Error("Gebruik TXT, PNG, JPEG, WAV, MP3, MP4, M4A, OGG, FLAC of WEBM.");
   }
-  if (file.size > (type === "text/plain" ? 12000 : 6 * 1024 * 1024)) {
+  if (file.size > (type === "text/plain" ? 12000 : (media ? 20 : 6) * 1024 * 1024)) {
     throw new Error("Dit bestand is te groot.");
   }
   const encoded = await new Promise((resolve, reject) => {
@@ -526,7 +572,12 @@ async function attach(file) {
     reader.onload = () => resolve(reader.result.split(",")[1]);
     reader.readAsDataURL(file);
   });
-  state.attachment = {type, data: encoded};
+  return {type, data: encoded};
+}
+
+async function attach(file) {
+  if (!file) return;
+  state.attachment = await encodeAttachment(file);
   const line = $("#attachment-name");
   line.hidden = false;
   line.replaceChildren(document.createTextNode(file.name + " "), button("Verwijderen", clearAttachment));
@@ -547,6 +598,8 @@ async function boot() {
   const session = await api("/api/session");
   state.session = session;
   state.setup = session.desktop_setup;
+  document.querySelectorAll("[data-desktop]").forEach((node) => { node.hidden = !session.desktop; });
+  document.querySelectorAll("[data-plugins]").forEach((node) => { node.hidden = !session.plugins; });
   renderSetup();
   makeToolViews(session.tools);
   renderSession();

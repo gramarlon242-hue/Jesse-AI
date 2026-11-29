@@ -159,3 +159,34 @@ def encode_png(width, height, bgra):
         scan[start + 2:stop:3] = row[0::4]
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(scan, 3)) + chunk(b"IEND", b"")
+
+
+def automate(action):
+    import json
+    from .providers import NO_CONSOLE
+
+    action_type = action.get("action")
+    if action_type not in ("windows", "inspect", "click", "write"):
+        raise ValueError("Onbekende Windows-actie.")
+    if action_type != "windows" and (type(action.get("window")) is not int or action["window"] <= 0):
+        raise ValueError("Selecteer eerst een Windows-venster.")
+    if action_type in ("click", "write"):
+        if not re.fullmatch(r"-?\d+(,-?\d+){0,18}", str(action.get("element", ""))):
+            raise ValueError("Inspecteer het venster voordat je een element bedient.")
+        if not isinstance(action.get("label"), str) or len(action["label"]) > 500:
+            raise ValueError("Ongeldig bedieningselement.")
+    if action_type == "write" and (not isinstance(action.get("text"), str) or len(action["text"]) > 4000):
+        raise ValueError("Gebruik maximaal 4.000 tekens.")
+    root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = Path(__file__).with_name("uia.ps1").read_text(encoding="utf-8")
+    try:
+        response = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  env={**os.environ, "JESSE_UIA_REQUEST": json.dumps(action, ensure_ascii=True)},
+                                  timeout=18, check=True, capture_output=True, creationflags=NO_CONSOLE)
+        result = json.loads(response.stdout.decode("utf-8-sig"))
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ValueError("Windows UI Automation reageert niet op deze actie.") from exc
+    if result.get("error"):
+        raise ValueError(result["error"][:220])
+    return result
