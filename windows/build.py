@@ -20,7 +20,17 @@ WEBVIEW_URL = (
     "9b528ab8-af1b-4197-aff0-5f4ef619d36e/MicrosoftEdgeWebview2Setup.exe"
 )
 WEBVIEW_SHA256 = "32b9a5803be0d338b20f3faf9bd0932bead82320158c03d3807eddca081494b4"
-RELEASE = "0.3.0"
+RELEASE = "0.4.0"
+LLAMA_TAG = "b12845"
+LLAMA_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG}/llama-{LLAMA_TAG}-bin-win-cpu-x64.zip"
+LLAMA_SHA256 = "0e6d18f59279131ba101d7ec8d6000cdf7bd8700a448874659a1808ed0b9c6a0"
+LLAMA_LICENSE_URL = f"https://raw.githubusercontent.com/ggml-org/llama.cpp/{LLAMA_TAG}/LICENSE"
+LLAMA_LICENSE_SHA256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+CRT_SHA256 = "1f177a986dff31a0633172629f669602b7af6ad97cd99f1270950d64c48ae9d8"
+CRT_URL = (
+    "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/"
+    f"{CRT_SHA256}/Microsoft.VC.14.53.CRT.Redist.X64.base.vsix"
+)
 MODULES = {
     "github.com/jchv/go-webview2": "go-webview2",
     "github.com/jchv/go-winloader": "go-winloader",
@@ -33,6 +43,21 @@ def prepare_python(source, runtime):
         bundle.extractall(runtime)
     minor = "".join(PYTHON.split(".")[:2])
     (runtime / f"python{minor}._pth").write_text(f"python{minor}.zip\n.\n..\n", encoding="ascii")
+
+
+def prepare_llama(source, crt, runtime):
+    runtime.mkdir()
+    with ZipFile(source) as bundle:
+        for name in bundle.namelist():
+            if "/" in name:
+                continue
+            shared = name.endswith(".dll") and not name.endswith("-impl.dll") and name != "ggml-rpc.dll"
+            if shared or name in ("llama-server.exe", "llama-server-impl.dll", "LICENSE-LLVM-OpenMP"):
+                bundle.extract(name, runtime)
+    with ZipFile(crt) as bundle:
+        for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+            member, = (item for item in bundle.namelist() if item.endswith("/Microsoft.VC145.CRT/" + name))
+            (runtime / name).write_bytes(bundle.read(member))
 
 
 def sha256(path):
@@ -73,6 +98,9 @@ def main():
     parser.add_argument("--makensis", default="makensis")
     parser.add_argument("--python-zip", type=Path)
     parser.add_argument("--webview-bootstrapper", type=Path)
+    parser.add_argument("--llama-zip", type=Path)
+    parser.add_argument("--llama-license", type=Path)
+    parser.add_argument("--crt-zip", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()
@@ -85,6 +113,9 @@ def main():
         python_url = f"https://www.python.org/ftp/python/{PYTHON}/python-{PYTHON}-embed-amd64.zip"
         python = verified_download(staging / "python-embed.zip", python_url, PYTHON_SHA256, args.python_zip)
         prepare_python(python, payload / "runtime")
+        llama = verified_download(staging / "llama.zip", LLAMA_URL, LLAMA_SHA256, args.llama_zip)
+        crt = verified_download(staging / "crt.zip", CRT_URL, CRT_SHA256, args.crt_zip)
+        prepare_llama(llama, crt, payload / "llama")
         webview = verified_download(staging / "MicrosoftEdgeWebview2Setup.exe",
                                     WEBVIEW_URL, WEBVIEW_SHA256, args.webview_bootstrapper)
         shutil.copytree(HERE.parent / "jesse", payload / "jesse",
@@ -95,6 +126,8 @@ def main():
             "-o", str(payload / "JesseAI.exe"), ".",
         ], cwd=HERE, env={**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}, check=True)
         bundle_notices(args.go, payload / "licences")
+        verified_download(payload / "licences" / "llama.cpp.txt",
+                          LLAMA_LICENSE_URL, LLAMA_LICENSE_SHA256, args.llama_license)
         option = "/" if os.name == "nt" else "-"
         subprocess.run([
             args.makensis, f"{option}DOUTPUT={staging / binary.name}",

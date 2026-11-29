@@ -36,7 +36,7 @@ class DataDirectoryInUse(OSError):
 class App(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, data, llama_port, desktop=False):
+    def __init__(self, port, data, llama_port, desktop=False, local_runtime=None):
         try:
             super().__init__(("127.0.0.1", port), Handler)
         except OSError as exc:
@@ -53,9 +53,16 @@ class App(ThreadingHTTPServer):
         self.store = Store(data / "jesse.sqlite3")
         self.data = data
         self.hardware = hardware(data)
-        self.models = Models(llama_port, self.hardware)
+        self.setup = DesktopSetup(self.hardware, local_runtime, data) if local_runtime else None
+        self.models = Models(llama_port, self.hardware, self.setup)
         self.engine = Engine(self.store, self.models, self.folder)
-        self.setup = DesktopSetup(self.hardware) if desktop and os.name == "nt" else None
+
+    def server_close(self):
+        try:
+            if getattr(self, "setup", None):
+                self.setup.close()
+        finally:
+            super().server_close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -138,7 +145,8 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
-                    "checkpoints": checkpoints()}
+                    "checkpoints": checkpoints(),
+                    "desktop_setup": self.server.setup.status() if self.server.setup else None}
         elif path == "/api/desktop-setup" and self.server.setup:
             data = self.server.setup.status()
         elif path == "/api/history":
@@ -287,13 +295,23 @@ def main():
     parser.add_argument("--llama-port", type=int, help="Optionele lokale llama.cpp-server")
     parser.add_argument("--no-open", action="store_true")
     parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--local-runtime", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--parent-stdin", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.llama_port is not None and not 1 <= args.llama_port <= 65535:
         parser.error("--llama-port moet tussen 1 en 65535 liggen.")
     logging.basicConfig(level=logging.INFO)
     try:
-        with lock_directory(args.data), App(args.port, args.data, args.llama_port, args.desktop) as app:
+        with lock_directory(args.data), App(
+            args.port, args.data, args.llama_port, args.desktop, args.local_runtime,
+        ) as app:
             print(app.origin, flush=True)
+            if args.parent_stdin:
+                def wait_for_parent():
+                    sys.stdin.buffer.read(1)
+                    app.shutdown()
+
+                threading.Thread(target=wait_for_parent, daemon=True).start()
             if not args.no_open:
                 threading.Thread(target=webbrowser.open, args=(app.origin,), daemon=True).start()
             app.serve_forever()

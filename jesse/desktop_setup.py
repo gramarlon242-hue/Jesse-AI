@@ -1,152 +1,230 @@
-"""Install and start the local model runtime from the Windows desktop app."""
+"""Provision and run the desktop app's own CPU language model."""
 
-import json
+import hashlib
 import logging
 import os
+import secrets
 import shutil
+import socket
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.request import Request, urlopen
 
-from .providers import OLLAMA, read_json, request
+from .providers import NO_CONSOLE, read_json
+
+
+@dataclass(frozen=True)
+class Model:
+    name: str
+    filename: str
+    revision: str
+    size: int
+    digest: str
+
+    @property
+    def url(self):
+        return f"https://huggingface.co/Qwen/{self.name}-Instruct-GGUF/resolve/{self.revision}/{self.filename}"
+
+
+STANDARD = Model(
+    "Qwen2.5-1.5B", "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "91cad51170dc346986eccefdc2dd33a9da36ead9", 1117320736,
+    "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+)
+LIGHT = Model(
+    "Qwen2.5-0.5B", "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    "9217f5db79a29953eb74d5343926648285ec7e67", 491400032,
+    "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+)
+BLOCK = 1024 * 1024
 
 
 class DesktopSetup:
-    def __init__(self, hardware):
-        self.model = "qwen3.5:4b" if (hardware["ram_bytes"] or 0) >= 15 * 1024 ** 3 else "qwen3.5:0.8b"
-        self.size = "circa 4 GB" if self.model.endswith(":4b") else "circa 1,3 GB"
+    def __init__(self, hardware, runtime, data):
+        self.runtime = runtime
+        self.directory = data / "models"
+        self.ram_bytes = hardware["ram_bytes"]
+        self.threads = max(1, min(hardware["threads"] or 1, 6))
+        self.model = LIGHT if self.ram_bytes and self.ram_bytes < 7 * 1024 ** 3 else STANDARD
         self.lock = threading.Lock()
-        self.state = "idle"
-        self.detail = ""
+        self.stopped = threading.Event()
+        self.process = None
+        self.endpoint = None
         self.worker = None
-        self.start_existing()
+        self.state = "starting"
+        self.detail = "Jesse bereidt zijn lokale taalmodel voor…"
+        self.install()
 
     def status(self):
         with self.lock:
-            return {"state": self.state, "detail": self.detail, "model": self.model, "size": self.size}
+            if self.state == "done" and self.process.poll() is not None:
+                self.state = "failed"
+                self.detail = "Het lokale model is gestopt. Probeer opnieuw."
+            return {"state": self.state, "detail": self.detail, "model": self.model.name}
 
-    def set_status(self, state, detail=""):
+    def set_status(self, state, detail):
         with self.lock:
             self.state, self.detail = state, detail
 
-    def start_existing(self):
-        ollama = find_ollama()
-        if ollama:
-            self.worker = threading.Thread(target=self.start_installed, args=(ollama,), daemon=True)
-            self.worker.start()
-
-    def start_installed(self, ollama):
-        self.set_status("starting", "Ollama opstarten…")
-        try:
-            ensure_server(ollama)
-        except RuntimeError:
-            pass
-        finally:
-            self.set_status("idle")
+    def connection(self):
+        with self.lock:
+            return self.endpoint if self.state == "done" and self.process.poll() is None else None
 
     def install(self):
         with self.lock:
-            if self.worker and self.worker.is_alive():
+            if self.stopped.is_set() or (self.worker and self.worker.is_alive()):
                 return
-            self.state, self.detail = "installing", "Lokale AI voorbereiden…"
+            if self.process and self.process.poll() is None:
+                return
+            self.state, self.detail = "starting", "Jesse bereidt zijn lokale taalmodel voor…"
+            self.endpoint = None
             self.worker = threading.Thread(target=self.run, daemon=True)
             self.worker.start()
 
+    def close(self):
+        self.stopped.set()
+        with self.lock:
+            process = self.process
+        if process:
+            stop_process(process)
+
     def run(self):
         try:
-            model_dir = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
-            while not model_dir.is_dir() and model_dir != model_dir.parent:
-                model_dir = model_dir.parent
-            free = shutil.disk_usage(model_dir).free
-            preferred = self.model
-            if free < 3 * 1024 ** 3:
-                raise RuntimeError("Er is minstens 3 GB vrije opslag nodig voor het lichte model.")
-            if free < 7 * 1024 ** 3:
-                preferred = "qwen3.5:0.8b"
-
-            if not reachable():
-                ollama = find_ollama()
-                if not ollama:
-                    self.set_status("installing", "Ollama installeren via Windows Package Manager…")
-                    winget = shutil.which("winget.exe")
-                    if not winget:
-                        raise RuntimeError(
-                            "Windows Package Manager ontbreekt. Installeer Ollama via ollama.com/download/windows "
-                            "en probeer het hier opnieuw."
-                        )
-                    result = subprocess.run([
-                        winget, "install", "--id", "Ollama.Ollama", "--exact", "--source", "winget",
-                        "--accept-package-agreements", "--accept-source-agreements",
-                        "--silent", "--disable-interactivity",
-                    ], timeout=900, creationflags=subprocess.CREATE_NO_WINDOW,
-                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    ollama = find_ollama()
-                    if not ollama and not reachable():
-                        raise RuntimeError(
-                            f"Windows Package Manager gaf code {result.returncode}. "
-                            "Installeer Ollama via ollama.com/download/windows en probeer het opnieuw."
-                        )
-                ensure_server(ollama)
-
-            self.pull(preferred)
-            self.set_status("done", "Het lokale AI-model is klaar voor gebruik.")
+            if not self.runtime.is_file():
+                raise RuntimeError("De lokale modelengine ontbreekt. Installeer de nieuwste versie van Jesse opnieuw.")
+            self.directory.mkdir(parents=True, exist_ok=True)
+            if self.model == STANDARD and not self.has_space(STANDARD):
+                with self.lock:
+                    self.model = LIGHT
+            if not self.has_space(self.model):
+                raise RuntimeError("Er is onvoldoende vrije ruimte. Maak minstens 1 GB vrij en probeer opnieuw.")
+            target = self.directory / self.model.filename
+            if not verified_file(target, self.model):
+                target.unlink(missing_ok=True)
+                download_model(self.model, target, self.stopped, self.set_status)
+            if self.stopped.is_set():
+                return
+            self.launch(target)
         except RuntimeError as exc:
             self.set_status("failed", str(exc))
-        except (OSError, subprocess.SubprocessError, ValueError):
-            logging.exception("Desktop model setup failed")
-            self.set_status("failed", "De lokale installatie is onderbroken. Controleer internet en probeer opnieuw.")
+        except OSError:
+            logging.exception("Local desktop model setup failed")
+            self.set_status("failed", "Jesse kon het model niet voorbereiden. Controleer je internetverbinding en probeer opnieuw.")
 
-    def pull(self, model):
-        label = f"{model} downloaden…"
-        self.set_status("installing", label)
+    def has_space(self, model):
+        target = self.directory / model.filename
+        if file_size(target) == model.size:
+            return True
+        remaining = max(0, model.size - file_size(target.with_suffix(".part")))
+        return shutil.disk_usage(self.directory).free >= remaining + 250 * BLOCK
+
+    def launch(self, target):
+        self.set_status("starting", f"{self.model.name} lokaal starten…")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as address:
+            address.bind(("127.0.0.1", 0))
+            port = address.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        key = secrets.token_urlsafe(32)
+        headers = {"Authorization": "Bearer " + key}
+        # Keep llama.cpp from inheriting environment overrides for networking, templates, or tools.
+        env = {name: value for name, value in os.environ.items() if not name.upper().startswith("LLAMA_")}
+        log_path = self.directory / "engine.log"
+        with self.lock, log_path.open("wb") as log:
+            if self.stopped.is_set():
+                return
+            self.process = subprocess.Popen([
+                str(self.runtime), "--model", str(target), "--alias", self.model.name,
+                "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
+                "--ctx-size", "4096", "--parallel", "1", "--threads", str(self.threads),
+                "--n-gpu-layers", "0", "--no-webui",
+            ], cwd=self.runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                creationflags=NO_CONSOLE)
+            process = self.process
+        deadline = time.monotonic() + 120
+        while not self.stopped.is_set() and time.monotonic() < deadline:
+            if process.poll() is not None:
+                logging.error("Local desktop model process exited with code %s", process.returncode)
+                raise RuntimeError("Jesse kon zijn lokale model niet starten. Bekijk models/engine.log in je gegevensmap.")
+            try:
+                result = read_json(base, "/v1/models", timeout=1, headers=headers)
+                if any(row.get("id") == self.model.name for row in result.get("data", [])):
+                    with self.lock:
+                        self.endpoint = (base, headers, self.model.name, self.model.size)
+                        self.state, self.detail = "done", "Jesse is klaar om te chatten."
+                    return
+            except (OSError, ValueError):
+                pass
+            self.stopped.wait(0.3)
+        if not self.stopped.is_set():
+            stop_process(process)
+            raise RuntimeError("Het lokale model startte niet op tijd. Probeer opnieuw.")
+
+
+def file_size(path):
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+def stop_process(process):
+    if process.poll() is None:
+        process.terminate()
         try:
-            with request(OLLAMA, "/api/pull", {"model": model, "stream": True}, timeout=120) as response:
-                for line in response:
-                    entry = json.loads(line)
-                    if entry.get("error"):
-                        raise RuntimeError("Ollama kon het model niet downloaden. Controleer internet en probeer opnieuw.")
-                    if entry.get("status") == "success":
-                        return
-                    if entry.get("total") and entry.get("completed") is not None:
-                        part = 100 * entry["completed"] // entry["total"]
-                        self.set_status("installing", f"{label} Huidig onderdeel {part}%.")
-        except OSError as exc:
-            raise RuntimeError("De modeldownload is onderbroken. Controleer internet en probeer opnieuw.") from exc
-        raise RuntimeError("De modeldownload is voortijdig afgesloten. Probeer opnieuw.")
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
 
-def find_ollama():
-    command = shutil.which("ollama.exe")
-    if command:
-        return command
-    candidate = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Ollama" / "ollama.exe"
-    if candidate.is_file():
-        return str(candidate)
-    return None
-
-
-def reachable():
-    try:
-        return isinstance(read_json(OLLAMA, "/api/tags", timeout=2).get("models"), list)
-    except (OSError, ValueError, AttributeError):
+def verified_file(path, model):
+    if file_size(path) != model.size:
         return False
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest() == model.digest
 
 
-def ensure_server(ollama):
-    if reachable():
+def download_model(model, target, stopped, status):
+    partial = target.with_suffix(".part")
+    offset = file_size(partial)
+    if offset == model.size and verified_file(partial, model):
+        partial.replace(target)
         return
-    if not ollama:
-        raise RuntimeError("Ollama is nog niet bereikbaar. Probeer het opnieuw.")
-    try:
-        subprocess.Popen([ollama, "serve"], env={**os.environ, "OLLAMA_HOST": "127.0.0.1:11434",
-                                                 "OLLAMA_NO_CLOUD": "1"},
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=subprocess.CREATE_NO_WINDOW)
-    except OSError as exc:
-        raise RuntimeError("De lokale Ollama-runtime kan niet worden gestart.") from exc
-    for _ in range(25):
-        if reachable():
-            return
-        time.sleep(0.5)
-    raise RuntimeError("De lokale Ollama-runtime reageert nog niet. Probeer opnieuw.")
+    if offset >= model.size:
+        partial.unlink()
+        offset = 0
+    headers = {"Range": f"bytes={offset}-"} if offset else {}
+    last_report = 0.0
+    with urlopen(Request(model.url, headers=headers), timeout=30) as response:
+        if offset and response.status == 206:
+            expected = f"bytes {offset}-{model.size - 1}/{model.size}"
+            if response.headers.get("Content-Range") != expected:
+                raise RuntimeError("De hervatte modeldownload is ongeldig. Probeer de download opnieuw.")
+        elif response.status == 200:
+            offset = 0
+        elif response.status != 206 or response.headers.get("Content-Range") != f"bytes 0-{model.size - 1}/{model.size}":
+            raise RuntimeError("De modeldownload is onvolledig. Probeer opnieuw.")
+        with partial.open("ab" if offset else "wb") as output:
+            while not stopped.is_set() and offset < model.size:
+                block = response.read(min(BLOCK, model.size - offset))
+                if not block:
+                    raise RuntimeError("De modeldownload is onderbroken. Probeer opnieuw om verder te gaan.")
+                output.write(block)
+                offset += len(block)
+                now = time.monotonic()
+                if now - last_report >= 0.5:
+                    status("installing", f"Jesse downloadt zijn model · {offset * 100 // model.size}%")
+                    last_report = now
+        if not stopped.is_set() and response.read(1):
+            partial.unlink(missing_ok=True)
+            raise RuntimeError("De modeldownload heeft een onverwachte grootte.")
+    if stopped.is_set():
+        return
+    status("starting", "Jesse controleert het gedownloade model…")
+    if not verified_file(partial, model):
+        partial.unlink(missing_ok=True)
+        raise RuntimeError("De modeldownload kon niet worden geverifieerd. Probeer opnieuw.")
+    partial.replace(target)

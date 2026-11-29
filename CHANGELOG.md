@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.0
+
+- Jesse start zijn eigen meegeleverde lokale taalmodelengine op Windows.
+- Bij de eerste start haalt Jesse automatisch een Qwen-model op, met een kleinere variant voor pc's met minder geheugen of opslagruimte.
+- Chat toont de voortgang en wordt beschikbaar zodra het lokale model klaar is.
+
 ## 0.3.0
 
 - Jesse controleert op gepubliceerde Windows-updates en installeert een gedownloade update bij het afsluiten.

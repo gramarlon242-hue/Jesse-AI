@@ -4,13 +4,13 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/074f36a3e977082fae9991aa77cf5773a4f1af4a/v0.3.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/b88a6172337f8662250f4dd8c6ca52ddfc575615/v0.4.0/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
-3. Open **Jesse AI**. In het eigen appvenster staat **Lokaal AI-model instellen** als er nog geen model beschikbaar is. De knop installeert zo nodig Ollama via Windows Package Manager en downloadt een passend model.
+3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
-De desktopinstaller bevat Python. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Voor de eerste installatie van WebView2, Ollama en het taalmodel is internet nodig. Voor lokaal chatten heb je daarna geen account, cloud-API of abonnement nodig.
+De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. De eerste start haalt circa 1,1 GB aan modelgewichten op. Op pc's met minder geheugen of opslagruimte gebruikt Jesse een variant van circa 490 MB. Na die download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/074f36a3e977082fae9991aa77cf5773a4f1af4a/v0.3.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/b88a6172337f8662250f4dd8c6ca52ddfc575615/v0.4.0/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
@@ -24,7 +24,7 @@ Start ComfyUI op `127.0.0.1:8188`. Gebruik bij de handmatige ComfyUI-installatie
 
 ## Gebruik
 
-- **Chat** streamt antwoorden van een lokaal taalmodel. Voeg TXT toe als bronmateriaal of gebruik PNG en JPEG met een herkend Ollama-model met beeldinvoer.
+- **Chat** streamt antwoorden van een lokaal taalmodel. Voeg TXT toe als bronmateriaal. Beeldinvoer via PNG en JPEG is beschikbaar bij het draaien vanuit broncode met een herkend Ollama-model met beeldinvoer.
 - **Opdrachten** zoals “Maak een afbeelding van een rode vuurtoren bij zonsondergang” openen de juiste tab, vullen het veld in en brengen het resultaat terug naar de chat. Diezelfde tab kun je ook handmatig gebruiken.
 - Gebruik “Maak een afbeelding met prompt: …” om een beeldprompt letterlijk door te geven. Met een herkend lokaal beeldmodel kan Jesse een chatresultaat visueel vergelijken met de opdracht.
 - **Documenten** levert HTML-bestanden die je lokaal kunt openen. **Audio** maakt WAV-bestanden via een geïnstalleerde Windows-spraakstem. Op Linux gebruikt de audiotab FFmpeg met libflite en een Engelstalige stem.
@@ -46,7 +46,7 @@ De broncode gebruikt standaard `http://127.0.0.1:8765`. De desktopapp gebruikt p
 
 ## Windows-installer bouwen
 
-Bouw met Python, Go en NSIS via `python windows/build.py --output dist`. Het bouwscript gebruikt de gepinde Go-modules, CPython en WebView2-bootstrapper en maakt een apart SHA-256-bestand.
+Bouw met Python, Go en NSIS via `python windows/build.py --output dist`. Het bouwscript gebruikt de gepinde Go-modules, CPython, WebView2-bootstrapper, llama.cpp-engine en Microsoft C++-runtime en maakt een apart SHA-256-bestand.
 
 Publiceer de geteste installer onder `v<versie>/JesseAI-Setup-x64.exe` op de tak `windows-downloads`. Maak met `windows/sign_update.py` en de privépublicatiesleutel een manifest met de volledige commit-SHA van dat bestand. Publiceer daarna het ondertekende manifest als `latest.json` op dezelfde tak. Houd de privésleutel buiten Git.
 

@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor versie 0.4.0 leverde de verpakte Windows-engine via Wine een echt chatantwoord met Qwen2.5 1.5B. Wine gebruikte daarbij de meegeleverde Microsoft C++-bibliotheken. In Chromium leverde dezelfde modelrevisie een Nederlandstalig antwoord en stopte Jesse zowel de appserver als de modelengine bij afsluiten. Een hervatte download vanaf de officiële modelopslag leverde de verwachte SHA-256 op. Het volledige appvenster moet nog op een Windows-pc worden gecontroleerd.
+
 Voor versie 0.3.0 accepteerden de Go-tests een correct ondertekende update en weigerden ze gemanipuleerde inhoud, ongeldige handtekeningen en downgrades. In Wine wachtte de stille installer op het einde van het doorgegeven proces en werkte versie 0.2.1 bij naar 0.3.0, met behoud van lokale bestanden.
 
 Voor versie 0.2.1 bevestigde de Windows-launchertest via Wine dat Jesse uitwijkt bij een bezette poort en een specifieke fout meldt als een andere sessie de gegevensmap bezet houdt.

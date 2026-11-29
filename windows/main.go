@@ -151,24 +151,41 @@ func startBackend(folder string, logFile *os.File) (string, func(), error) {
 		}
 	}
 	cmd := exec.Command(filepath.Join(folder, "runtime", "python.exe"),
-		"-m", "jesse", "--no-open", "--port", "8766", "--desktop")
+		"-m", "jesse", "--no-open", "--port", "8766", "--desktop", "--parent-stdin",
+		"--local-runtime", filepath.Join(folder, "llama", "llama-server.exe"))
 	cmd.Dir, cmd.Stderr = folder, logFile
-	cmd.Stdin = strings.NewReader("")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		closeJob()
+		return "", nil, err
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		stdin.Close()
 		closeJob()
 		return "", nil, fmt.Errorf("Kan het Python-opstartkanaal niet openen: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
+		stdin.Close()
 		closeJob()
 		return "", nil, fmt.Errorf("Kan de meegeleverde Python-runtime niet starten: %w", err)
 	}
 
 	stop := func() {
+		stdin.Close()
+		done := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(4 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+		}
 		closeJob()
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
 	}
 	if job != 0 {
 		if err := assignBackendJob(job, cmd.Process.Pid); err != nil {
@@ -192,6 +209,7 @@ func startBackend(folder string, logFile *os.File) (string, func(), error) {
 			}
 		}
 		if line == "" {
+			stdin.Close()
 			err := cmd.Wait()
 			closeJob()
 			var exit *exec.ExitError

@@ -107,6 +107,7 @@ function makeToolViews(tools) {
 async function refreshModels() {
   const data = await api("/api/models");
   state.modelCount = data.models.length;
+  if (data.desktop_setup) state.setup = data.desktop_setup;
   renderSetup();
   const target = $("#models");
   const h = data.hardware;
@@ -123,7 +124,7 @@ async function refreshModels() {
     return row;
   });
   target.replaceChildren(system, ...(models.length ? models : [
-    element("div", state.setup ? "Open Chat om een lokaal AI-model in te stellen."
+    element("div", state.setup ? "Bekijk in Chat de status van het lokale Jesse-model."
       : "Start Ollama met een geïnstalleerd lokaal model.", "row"),
   ]), element("div", data.checkpoints.length
     ? "ComfyUI checkpoints · " + data.checkpoints.join(", ")
@@ -134,15 +135,18 @@ function renderSetup() {
   const setup = state.setup;
   const busy = setup && ["starting", "installing"].includes(setup.state);
   const button = $("#setup-model");
-  button.hidden = !setup || !!state.modelCount || setup.state === "done";
+  button.hidden = setup?.state !== "failed";
   button.disabled = Boolean(busy);
+  $("#model-setup").hidden = !setup || setup.state === "done";
+  $("#model-setup-detail").textContent = setup?.detail || "";
+  $("#send").disabled = state.loading || Boolean(setup && setup.state !== "done");
   const hint = $("#model-hint");
   if (busy || setup?.state === "failed") {
     hint.textContent = setup.detail;
   } else if (state.modelCount) {
     hint.textContent = "Modelselectie · " + state.modelCount + " lokaal beschikbaar";
   } else if (setup) {
-    hint.textContent = setup.state === "done" ? setup.detail : "Eerste gebruik · download van " + setup.size;
+    hint.textContent = setup.detail;
   } else {
     hint.textContent = "Geen model bereikbaar · bekijk Modellen";
   }
@@ -473,6 +477,7 @@ async function watch(id, replay = false) {
 
 async function submitTask(prompt, tool = null) {
   if (state.loading) return;
+  if (!tool && state.setup && state.setup.state !== "done") return;
   state.loading = true;
   $("#send").disabled = true;
   showError();
@@ -495,7 +500,7 @@ async function submitTask(prompt, tool = null) {
     await refreshSession();
   } finally {
     state.loading = false;
-    $("#send").disabled = false;
+    renderSetup();
   }
 }
 
@@ -542,6 +547,7 @@ async function boot() {
   const session = await api("/api/session");
   state.session = session;
   state.setup = session.desktop_setup;
+  renderSetup();
   makeToolViews(session.tools);
   renderSession();
   renderMessages();

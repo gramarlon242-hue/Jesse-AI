@@ -20,13 +20,14 @@ COMFY = "http://127.0.0.1:8188"
 NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def request(base, path, data=None, timeout=10):
+def request(base, path, data=None, timeout=10, headers=None):
     body = None if data is None else json.dumps(data).encode()
-    return HTTP.open(Request(base + path, body, {"Content-Type": "application/json"}), timeout=timeout)
+    return HTTP.open(Request(base + path, body, {"Content-Type": "application/json", **(headers or {})}),
+                     timeout=timeout)
 
 
-def read_json(base, path, data=None, timeout=10):
-    with request(base, path, data, timeout=timeout) as response:
+def read_json(base, path, data=None, timeout=10, headers=None):
+    with request(base, path, data, timeout=timeout, headers=headers) as response:
         return json.load(response)
 
 
@@ -89,11 +90,18 @@ def hardware(root):
 
 
 class Models:
-    def __init__(self, llama_port, system):
+    def __init__(self, llama_port, system, managed=None):
         self.llama = f"http://127.0.0.1:{llama_port}" if llama_port else None
         self.system = system
+        self.managed = managed
 
     def catalog(self):
+        if self.managed:
+            endpoint = self.managed.connection()
+            if not endpoint:
+                return []
+            _, _, name, size = endpoint
+            return [{"name": name, "size": size, "source": "Jesse lokaal", "vision": False}]
         try:
             rows = read_json(OLLAMA, "/api/tags", timeout=2)["models"]
             result = [
@@ -156,6 +164,12 @@ class Models:
                     if chunk.get("done"):
                         return
         else:
+            base, headers = self.llama, None
+            if model["source"] == "Jesse lokaal":
+                connection = self.managed.connection()
+                if not connection:
+                    raise RuntimeError("Jesses lokale model is nog niet beschikbaar.")
+                base, headers, _, _ = connection
             payload = {
                 "model": model["name"], "messages": messages, "stream": True,
                 "max_tokens": 768 if structured else 2048,
@@ -163,7 +177,7 @@ class Models:
             }
             if structured:
                 payload["response_format"] = {"type": "json_object"}
-            with request(self.llama, "/v1/chat/completions", payload, timeout=120) as response:
+            with request(base, "/v1/chat/completions", payload, timeout=120, headers=headers) as response:
                 for line in response:
                     if not line.startswith(b"data: "):
                         continue

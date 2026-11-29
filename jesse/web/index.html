@@ -31,6 +31,10 @@
     <header class="top"><div><span class="top-section">Werkruimte</span><span class="top-divider">/</span><strong id="view-title">Chat</strong></div><button type="button" id="emergency" class="subtle danger">Alle taken stoppen</button></header>
     <div id="notice" class="notice" role="status" hidden></div>
     <section class="view chat-view" id="view-chat">
+      <div id="model-setup" class="model-setup" hidden>
+        <span id="model-setup-detail" role="status"></span>
+        <button id="setup-model" type="button" class="subtle" hidden>Opnieuw proberen</button>
+      </div>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div class="composer">
         <form id="chat-form">
@@ -47,7 +51,6 @@
         </form>
         <div class="model-line">
           <span id="model-hint" role="status">Lokale modellen worden gecontroleerd</span>
-          <button id="setup-model" type="button" class="subtle" hidden>Lokaal AI-model instellen</button>
         </div>
       </div>
     </section>
