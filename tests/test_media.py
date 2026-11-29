@@ -45,3 +45,22 @@ class WindowsCommands(unittest.TestCase):
             self.assertEqual(perform(action, None), ("Windows heeft Roblox in je browser geopend.", None))
             start.assert_called_once_with("https://www.roblox.com/")
         self.assertIsNone(parse_command("ga naar file:///C:/Windows"))
+
+    def test_compound_roblox_command_selects_the_exact_experience(self):
+        action = parse_command("ga naar roblox en speel steal a creature")
+        self.assertEqual(action, ("roblox_game", "Steal a Creature", "107203649927250"))
+        self.assertEqual(parse_command('Speel "Steal a Creature" op Roblox!'), action)
+        with patch("jesse.computer.os.startfile", create=True) as start:
+            result, _ = perform(action, None)
+            start.assert_called_once_with("roblox://placeId=107203649927250")
+            self.assertIn("gevraagd", result)
+        with patch("jesse.computer.os.startfile", create=True, side_effect=[OSError, None]) as start:
+            result, _ = perform(action, None)
+            self.assertEqual(start.call_args.args, ("https://www.roblox.com/games/107203649927250",))
+            self.assertIn("Klik daar op Spelen", result)
+
+    def test_unfamiliar_roblox_title_opens_search_and_other_games_are_not_intercepted(self):
+        self.assertEqual(parse_command("Speel Een onbekend spel op Roblox"),
+                         ("roblox_search", "Een onbekend spel",
+                          "https://www.roblox.com/discover/?Keyword=Een+onbekend+spel"))
+        self.assertIsNone(parse_command("Speel wat muziek"))

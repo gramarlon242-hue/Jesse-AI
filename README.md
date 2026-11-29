@@ -4,7 +4,7 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/4af0bbcfd910aacfd689844684005a1f22fd4fc3/v0.6.6/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/47754080dc91b24f72c7c24c822ad57617a0af51/v0.6.7/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
@@ -12,7 +12,7 @@ Linksonder zie je welke versie draait. Zie je bij een nieuwe afbeeldingsopdracht
 
 De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Vanaf 0.5.0 downloadt Jesse standaard het snelle Qwen2.5 0.5B-model van circa 490 MB. Als de download niet lukt, kan Jesse een eerder gedownload Qwen2.5 1.5B-model lokaal gebruiken. Na de download start het taalmodel steeds mee met Jesse en werkt chat lokaal zonder internet, account of abonnement.
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/4af0bbcfd910aacfd689844684005a1f22fd4fc3/v0.6.6/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/47754080dc91b24f72c7c24c822ad57617a0af51/v0.6.7/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
@@ -27,7 +27,7 @@ Onder **Modellen** kun je ook het optionele Vulkan-pakket inschakelen. Het profi
 ## Gebruik
 
 - **Chat** streamt antwoorden van een lokaal taalmodel. Verstuur met **Enter** of voeg een nieuwe regel toe met **Shift+Enter**. Voeg TXT toe als bronmateriaal. Beeldinvoer via PNG en JPEG is beschikbaar bij het draaien vanuit broncode met een herkend Ollama-model met beeldinvoer.
-- **Computeracties** werken rechtstreeks vanuit chat in de Windows-app. Je kunt bijvoorbeeld ‘Ga naar Roblox’, ‘Open Kladblok’, ‘Open Downloads’, ‘Open https://example.com’ en ‘Maak een screenshot’ sturen. Jesse toont de acties in zijn activiteitenpaneel en bewaart screenshots lokaal. Ondersteunde programma’s zijn Kladblok, Rekenmachine, Paint en Verkenner. De ondersteunde mappen zijn Bureaublad, Documenten en Downloads.
+- **Computeracties** werken rechtstreeks vanuit chat in de Windows-app. Je kunt bijvoorbeeld ‘Ga naar Roblox en speel Steal a Creature’, ‘Open Kladblok’, ‘Open Downloads’, ‘Open https://example.com’ en ‘Maak een screenshot’ sturen. Jesse stuurt voor Steal a Creature een startverzoek naar Roblox of opent de officiële spelpagina als Windows de app niet kan openen. Jesse toont acties in zijn activiteitenpaneel en bewaart screenshots lokaal. Ondersteunde programma’s zijn Kladblok, Rekenmachine, Paint en Verkenner. De ondersteunde mappen zijn Bureaublad, Documenten en Downloads.
 - **Afbeeldingsopdrachten** leveren het resultaat rechtstreeks in Chat of op het tabblad Afbeeldingen. Het activiteitenpaneel toont één regel met de actuele voortgang.
 - Gebruik “Maak een afbeelding met prompt: …” om een beeldprompt letterlijk door te geven. Met een herkend lokaal beeldmodel kan Jesse een chatresultaat visueel vergelijken met de opdracht.
 - **Documenten** exporteert HTML, PDF, Word, Excel en PowerPoint. **Audio** maakt WAV-bestanden via een geïnstalleerde Windows-spraakstem. Op Linux gebruikt de audiotab FFmpeg met libflite en een Engelstalige stem.

@@ -9,7 +9,7 @@ import threading
 import zlib
 from ctypes import wintypes
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from .apps import ALIASES, APPS
 
@@ -30,7 +30,27 @@ FOLDERS = {
     "downloads": ("Downloads", "shell:Downloads"),
 }
 WEBSITES = {"roblox": ("Roblox", "https://www.roblox.com/")}
+ROBLOX_GAMES = {"steal a creature": ("Steal a Creature", "107203649927250")}
 AUTOMATION_LOCK = threading.Lock()
+
+
+def roblox_command(text):
+    compound = re.fullmatch(
+        r"(?:(?:graag|please) )?(?:ga naar|open|surf naar|go to)\s+roblox\s*,?\s+en\s+"
+        r"(?:speel|start|open)\s+(.{1,120})", text, re.I,
+    )
+    standalone = re.fullmatch(r"(?:speel|start|open)\s+(.{1,120}?)\s+(?:op|in)\s+roblox[.!?]?", text, re.I)
+    known_only = re.fullmatch(r"(?:speel|start)\s+(.{1,120})", text, re.I)
+    match = compound or standalone or known_only
+    if not match:
+        return None
+    title = " ".join(match[1].strip(" \t.!?\"'“”‘’").split())
+    if game := ROBLOX_GAMES.get(title.casefold()):
+        return "roblox_game", *game
+    if title and (compound or standalone):
+        query = urlencode({"Keyword": title})
+        return "roblox_search", title, f"https://www.roblox.com/discover/?{query}"
+    return None
 
 
 def parse_command(prompt):
@@ -44,6 +64,8 @@ def parse_command(prompt):
         text, re.I,
     ):
         return "capture", "Hoofdscherm", None
+    if game := roblox_command(text):
+        return game
     target_text = re.fullmatch(r"(?:(?:graag|please) )?(?:open|ga naar|surf naar|go to)\s+(.+)", text, re.I)
     if not target_text:
         target_text = re.fullmatch(r"(?:(?:kun|kan|wil) je|zou je)\s+(.+?)\s+openen[.!?]?", text, re.I)
@@ -79,6 +101,16 @@ def perform(action, target):
         capture_primary_screen(target)
         return "Ik heb een screenshot van je hoofdscherm gemaakt.", target.name
     try:
+        if kind == "roblox_game":
+            try:
+                os.startfile(f"roblox://placeId={value}")
+            except OSError:
+                os.startfile(f"https://www.roblox.com/games/{value}")
+                return f"Ik heb de Roblox-pagina van {label} geopend. Klik daar op Spelen.", None
+            return f"Ik heb Roblox gevraagd om {label} te starten.", None
+        if kind == "roblox_search":
+            os.startfile(value)
+            return f"Ik heb de Roblox-zoekresultaten voor ‘{label}’ geopend.", None
         if kind == "website":
             os.startfile(value)
             return f"Windows heeft {label} in je browser geopend.", None

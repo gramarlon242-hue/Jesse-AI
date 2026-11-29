@@ -2,6 +2,8 @@
 
 ## Windows-desktopinstaller
 
+Voor 0.6.7 werkte de upgrade vanaf 0.6.6 in Wine. De geïnstalleerde backend routeerde ‘ga naar roblox en speel steal a creature’ zonder taalmodel. Met een nagebootste Windows-aanroep controleerden we het Roblox-startverzoek en de officiële spelpagina als terugval. Roblox bevestigde de titel en het plaatsnummer via zijn openbare API. Achttien Python-tests slaagden.
+
 Voor 0.6.6 gaf de geïnstalleerde backend in Wine bij ‘waarom’ en ‘?’ een Nederlandse verduidelijkingsvraag. Chromium en een Wine-API-test bevestigden de wachtrij voor vier apps met nagebootste installatieprocessen. De SHA-256 van de officiële VoiceStudio-installer kwam overeen met de publicatie. De 32-bits installer kon niet draaien in de 64-bits Wine-omgeving zonder WoW64. De pakketinstallaties zijn nog niet op een fysieke Windows-pc getest. Zestien Python-tests slaagden.
 
 Voor 0.6.5 werkte de upgrade vanaf 0.6.4 in Wine. De geïnstalleerde backend toonde negen apps, routeerde ‘open higgsfield’ zonder taalmodel en opende het ingestelde Cal.diy-adres via een nagebootste browseraanroep. Via user32 kon de Wine-desktop de echte systeemaanwijzer verplaatsen en de nieuwe positie teruglezen. Het PowerShell-script is syntactisch gecontroleerd. Chromium bevestigde de appkaarten, het opslaan van een serveradres en de aanwijzeroptie in de aanvraag voor het gekozen element. De volledige Windows UI Automation-keten op fysieke Windows-hardware is nog niet getest. Dertien Python-tests slaagden.

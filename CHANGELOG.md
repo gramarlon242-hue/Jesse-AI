@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.6.7
+
+- ‘Ga naar Roblox en speel Steal a Creature’ gaat rechtstreeks naar de Windows-actie voor dat spel. Als Windows Roblox niet kan openen, opent Jesse de officiële spelpagina.
+- Andere expliciete Roblox-spelnamen worden opgezocht op Roblox.
+
 ## 0.6.6
 
 - Onduidelijke korte vervolgvragen krijgen een verduidelijkingsvraag in de Nederlandse chat.
