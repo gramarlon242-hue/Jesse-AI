@@ -64,7 +64,9 @@ foreach ($view in @('Raw', 'Control')) {
     $pair = $stack.Pop(); $node = $pair[0]; $depth = $pair[1]; $count += 1
     $i = $node.Current
     $patterns = ($node.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers.Pattern','' }) -join ','
-    ('  ' * $depth) + "$($i.ControlType.ProgrammaticName) name='$($i.Name)' class='$($i.ClassName)' aid='$($i.AutomationId)' fw='$($i.FrameworkId)' offscreen=$($i.IsOffscreen) enabled=$($i.IsEnabled) focusable=$($i.IsKeyboardFocusable) focus=$($i.HasKeyboardFocus) [$patterns]"
+    $sp = $null; $scrollInfo = ''
+    if ($node.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern, [ref]$sp)) { $scrollInfo = " vscroll=$($sp.Current.VerticalScrollPercent) view=$($sp.Current.VerticalViewSize)" }
+    ('  ' * $depth) + "$($i.ControlType.ProgrammaticName) name='$($i.Name)' class='$($i.ClassName)' aid='$($i.AutomationId)' fw='$($i.FrameworkId)' offscreen=$($i.IsOffscreen) enabled=$($i.IsEnabled) focusable=$($i.IsKeyboardFocusable) focus=$($i.HasKeyboardFocus) box=$($i.BoundingRectangle) [$patterns]$scrollInfo"
     $children = @(); $child = $walker.GetFirstChild($node)
     while ($null -ne $child) { $children += $child; $child = $walker.GetNextSibling($child) }
     [Array]::Reverse($children)
@@ -129,6 +131,9 @@ def run():
             before = {row['id'] for row in inspect()}
             act('scroll', amount=8)
             after = {row['id'] for row in inspect()}
+            if before == after:
+                print('before', sorted(before), 'after', sorted(after), flush=True)
+                dump(hwnd)
             assert before != after, 'The scroll action did not change visible controls'
             image = folder / 'screen.png'
             capture_primary_screen(image)
