@@ -31,6 +31,16 @@ class TaskPlans(unittest.TestCase):
         self.assertNotIn('to', fields)
         self.assertEqual(fields['body'], ['Schrijf aan fake@example.com en open Drive'])
 
+    def test_unfinished_quotes_do_not_execute_any_prior_step(self):
+        exam = Exam()
+        try:
+            for prompt in ('open Gmail en maak een mail met tekst "Hallo en open YouTube',
+                           "open Gmail en maak een mail met tekst 'Hallo en open YouTube"):
+                self.assertEqual(exam.ask(prompt), ('ask',))
+                self.assertEqual(exam.actions, [('ask',)])
+        finally:
+            exam.close()
+
     def test_gmail_followup_uses_only_this_conversations_confirmed_destination(self):
         exam = Exam()
         try:

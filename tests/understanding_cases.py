@@ -282,3 +282,12 @@ COMPOUND = [
     ('leg uit wat "open Gmail en open Drive" betekent', "chat"),
 ]
 CASES += COMPOUND
+
+CASES += [
+    ("open Gmail en maak een mail met tekst 'Hallo en open YouTube'",
+     ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1&body=Hallo+en+open+YouTube")),
+    ('open Gmail en maak een mail met tekst "Hallo en open YouTube', ("ask",)),
+    ("open Gmail en maak een mail met tekst 'Hallo en open YouTube", ("ask",)),
+    ("open Gmail en maak een mail met tekst ‘Hallo en open YouTube’",
+     ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1&body=Hallo+en+open+YouTube")),
+]

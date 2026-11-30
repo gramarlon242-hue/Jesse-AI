@@ -387,16 +387,34 @@ def single_command(prompt):
 NEXT_COMMAND = (r"open|start|ga naar|zoek|google|maak|schrijf|stel|vertel|leg uit|vat|"
                 r"speel|toon|sluit|verwijder|zet|klik|stuur|verstuur|lees")
 COMMAND_BOUNDARY = re.compile(
-    r'(?P<quoted>"[^"]*"|“[^”]*”|‘[^’]*’)'
-    rf'|(?P<boundary>\s+(?:en(?:\s+dan)?|en\s+daarna|daarna|vervolgens)\s+|[;\n]+\s*)(?=(?:{NEXT_COMMAND})\b)', re.I)
+    rf'(?:\s+(?:en(?:\s+dan)?|en\s+daarna|daarna|vervolgens)\s+|[;\n]+\s*)(?=(?:{NEXT_COMMAND})\b)', re.I)
 
 
 def command_parts(prompt):
+    # Record quoted spans before considering any separators. An unfinished quote
+    # makes the whole request ambiguous, including instructions before that quote.
+    closing, opened = None, 0
+    quoted = []
+    pairs = {'"': '"', '“': '”', '‘': '’', "'": "'"}
+    for index, character in enumerate(prompt):
+        inside_word = (index > 0 and index + 1 < len(prompt)
+                       and prompt[index - 1].isalnum() and prompt[index + 1].isalnum())
+        if character == "'" and inside_word:
+            continue
+        if closing:
+            if character == closing:
+                quoted.append((opened, index + 1))
+                closing = None
+        elif character in pairs:
+            closing, opened = pairs[character], index
+    if closing:
+        return None
     start, parts = 0, []
     for match in COMMAND_BOUNDARY.finditer(prompt):
-        if match.group("boundary"):
-            parts.append(prompt[start:match.start()].strip(" ,"))
-            start = match.end()
+        if any(left <= match.start() < right for left, right in quoted):
+            continue
+        parts.append(prompt[start:match.start()].strip(" ,"))
+        start = match.end()
     return [*parts, prompt[start:].strip()] if parts else []
 
 
@@ -420,7 +438,7 @@ def mail_command(prompt, service):
     if subject:
         fields["su"] = subject[1]
     # Only explicitly quoted text is copied verbatim into the draft.
-    body = re.search(r'(?:met (?:de )?tekst|met (?:de )?inhoud)\s*[:=]?\s*["“](.*)["”]\s*[.!?]?$', prompt, re.I | re.S)
+    body = re.search(r'(?:met (?:de )?tekst|met (?:de )?inhoud)\s*[:=]?\s*["“‘\'](.*)["”’\']\s*[.!?]?$', prompt, re.I | re.S)
     if body:
         fields["body"] = body[1]
     return "compose", prompt, "https://mail.google.com/mail/u/0/?" + urlencode(fields)
@@ -428,6 +446,8 @@ def mail_command(prompt, service):
 
 def parse_command(prompt):
     parts = command_parts(prompt)
+    if parts is None:
+        return "unknown_target", "de opdracht met onafgemaakte aanhalingstekens", None
     if not parts:
         return single_command(prompt)
     first = single_command(parts[0])
