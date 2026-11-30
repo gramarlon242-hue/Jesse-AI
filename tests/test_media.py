@@ -64,7 +64,9 @@ class WindowsCommands(unittest.TestCase):
         with patch("jesse.computer.open_chrome") as start:
             action = parse_command("ga naar roblox")
             self.assertEqual(action, ("website", "Roblox", "https://www.roblox.com/"))
-            self.assertEqual(perform(action, None), ("Ik heb Roblox geopend in Google Chrome.", None))
+            reply, artifact = perform(action, None)
+            self.assertIn("Roblox", reply)
+            self.assertIsNone(artifact)
             start.assert_called_once_with("https://www.roblox.com/")
         self.assertIsNone(parse_command("ga naar file:///C:/Windows"))
 

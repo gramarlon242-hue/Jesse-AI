@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from .apps import ALIASES, APPS
 from .chrome import open_chrome
+from .phrases import say
 from .web_targets import SITE_NAMES, name_key, named_site
 from .windows_actions import personal_path, system_action
 
@@ -50,7 +51,7 @@ def browser_reference(prompt):
 def browser_destination(action):
     if action:
         kind, label, value = action
-        if kind in ("website", "web_search", "roblox_search"):
+        if kind in ("website", "web_search", "roblox_search", "youtube_search", "lucky"):
             return label, value
         if kind == "roblox_game":
             return label, f"https://www.roblox.com/games/{value}"
@@ -59,6 +60,15 @@ def browser_destination(action):
 
 def google_search(label):
     return "web_search", label, "https://www.google.com/search?" + urlencode({"q": label})
+
+
+def youtube_search(label):
+    return "youtube_search", label, "https://www.youtube.com/results?" + urlencode({"search_query": label})
+
+
+def lookup(name):
+    """An unknown destination: the engine finds the real site instead of showing search results."""
+    return "lookup", name.strip(' "“”‘’.,!?'), None
 
 
 def roblox_command(text):
@@ -124,7 +134,27 @@ def parse_command(prompt):
     search = re.fullmatch(r"zoek (.+?) (?:op|in|via) google(?: chrome)?[.?!]?", text, re.I)
     if search:
         return google_search(search[1])
+    youtube = (re.fullmatch(r"(?:zoek|speel|zet|kijk|bekijk|play|watch|search)\s+(?:naar\s+)?(.+?)\s+(?:op|via|in|on)\s+"
+                            r"(?:de\s+)?(?:youtube|yt)(?:\s+(?:op|af|aan))?[.!?]?", text, re.I)
+               or re.fullmatch(r"(?:open|ga naar|start)\s+(?:youtube|yt)\s+(?:en\s+)?(?:zoek|speel|zet|kijk|bekijk)\s+"
+                               r"(?:naar\s+)?(.+?)(?:\s+(?:op|af|aan))?[.!?]?", text, re.I)
+               or re.fullmatch(r"(?:zoek|search)\s+(?:op|in)\s+(?:youtube|yt)\s+(?:naar\s+)?(.+?)[.!?]?", text, re.I))
+    if youtube and not re.search(r"\b(?:niet|geen)\b", youtube[1], re.I):
+        wanted = youtube[1].strip(' "“”')
+        channel = named_site(wanted)
+        if channel and channel[0] == "website" and "youtube.com/@" in channel[2]:
+            return channel
+        return youtube_search(wanted)
     text = re.sub(r"^(?:nee[, ]+|graag\s+)", "", text, flags=re.I)
+    # Everyday phrasing: "ik wil mrbeast kijken", "laat me netflix zien", "zet youtube even aan".
+    wish = re.fullmatch(r"(?:ik wil(?: graag)?|ik zou graag|laat me|laat mij|mag ik)\s+(?:even\s+|eens\s+)?(.+?)\s+"
+                        r"(?:zien|kijken|bekijken|openen|spelen|gebruiken|bezoeken)[.!?]?", text, re.I)
+    switch_on = re.fullmatch(r"zet\s+(?:even\s+|eens\s+)?(.+?)\s+(?:aan|op)[.!?]?", text, re.I)
+    for natural in (wish, switch_on):
+        if natural and not re.match(r"(?:een|iets|weten|wat|hoe|de (?:pc|computer|laptop)|mijn (?:pc|computer|laptop)|"
+                                    r"het (?:licht|geluid|volume))\b", natural[1], re.I):
+            text = "open " + natural[1]
+            break
     go = re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij) )?(?:even )?naar (.+?) gaan[.!?]?", text, re.I)
     if go:
         text = "ga naar " + go[1]
@@ -221,19 +251,21 @@ def parse_command(prompt):
         if suggestion := named_site(name, suggest=True):
             return suggestion
     if web_only and name and not re.search(r"[:/\\]", target):
-        return google_search(target)
+        return lookup(target)
     if text.casefold().startswith("start ") and not local_app and not web_only:
         return None
     if not re.search(r"[:/\\]", target):
-        return google_search(supplied_name)
+        return lookup(supplied_name)
     return None
 
 
 def perform(action, target, *, check=lambda: None):
     kind, label, value = action
     if kind == "help":
-        return ("Ik kan op deze Windows-pc ondersteunde programma’s, mappen en websites openen en je "
-                "hoofdscherm vastleggen. Ook kan ik vensters tonen, op een benoemde knop klikken, een bestand naar de Prullenbak verplaatsen en je pc afsluiten. Probeer ‘Ga naar Roblox’, ‘Open Kladblok’ of ‘Maak een screenshot’.", None)
+        return ("Zeker! Ik kan op deze pc websites, apps, games, YouTube-kanalen en mappen openen, op YouTube of Google "
+                "zoeken en screenshots maken. Ook kan ik vensters tonen, op een knop klikken, bestanden naar de Prullenbak "
+                "verplaatsen en je pc afsluiten. Probeer bijvoorbeeld ‘open MrBeast’, ‘zet Netflix aan’, "
+                "‘zoek katten op YouTube’ of ‘maak een screenshot’. 😄", None)
     if kind in ("open_path", "list_files"):
         try:
             path = personal_path(value)
@@ -283,7 +315,7 @@ def perform(action, target, *, check=lambda: None):
             raise RuntimeError(str(exc)) from exc
     if kind == "capture":
         capture_primary_screen(target)
-        return "Ik heb een screenshot van je hoofdscherm gemaakt.", target.name
+        return say("screenshot"), target.name
     if kind == "unknown_target":
         return f"Zal ik op Google zoeken naar ‘{label}’? Je kunt ook het webadres sturen.", None
     if kind == "missing_app":
@@ -293,11 +325,11 @@ def perform(action, target, *, check=lambda: None):
             return f"Wil je dat ik {value[0]} in Chrome open?", None
         return "Welke wil je openen? " + " · ".join(f"{i}. {name}" for i, name in enumerate(value, 1)), None
     if kind == "dismiss":
-        return "Oké, ik heb niets geopend.", None
+        return say("dismiss"), None
     try:
         if kind == "shortcut":
             os.startfile(value)
-            return f"Ik heb Windows gevraagd {label} te openen.", None
+            return say("app", label=label), None
         if kind == "roblox_game":
             try:
                 os.startfile(f"roblox://placeId={value}")
@@ -308,12 +340,9 @@ def perform(action, target, *, check=lambda: None):
         if kind == "roblox_search":
             open_chrome(value)
             return f"Ik heb op Roblox gezocht naar ‘{label}’ en de resultaten in Chrome geopend.", None
-        if kind == "web_search":
+        if kind in ("web_search", "youtube_search", "lucky", "website"):
             open_chrome(value)
-            return f"Ik heb de Google-zoekresultaten voor ‘{label}’ geopend.", None
-        if kind == "website":
-            open_chrome(value)
-            return f"Ik heb {label} geopend in Google Chrome.", None
+            return say(kind, label=label), None
         root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         if kind == "program":
             app = root / ("explorer.exe" if value == "explorer.exe" else "System32/" + value)
@@ -329,7 +358,7 @@ def perform(action, target, *, check=lambda: None):
         raise RuntimeError(str(exc)) from exc
     except OSError as exc:
         raise RuntimeError(f"Windows kon {label} niet openen.") from exc
-    return f"Windows heeft {label} geopend.", None
+    return say("program" if kind == "program" else "folder", label=label), None
 
 
 class BitmapInfo(ctypes.Structure):

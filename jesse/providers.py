@@ -154,7 +154,7 @@ class Models:
         if model["source"] == "Ollama":
             payload = {
                 "model": model["name"], "messages": messages, "stream": True, "keep_alive": "3m",
-                "options": {"num_ctx": 8192, "temperature": 0.2 if structured else 0.6,
+                "options": {"num_ctx": 8192, "temperature": 0.2 if structured else 0.8,
                             "num_predict": limit},
             }
             if structured:
@@ -180,7 +180,7 @@ class Models:
             payload = {
                 "model": model["name"], "messages": messages, "stream": True,
                 "max_tokens": limit,
-                "temperature": 0.2 if structured else 0.6,
+                "temperature": 0.2 if structured else 0.8,
             }
             if structured:
                 payload["response_format"] = {"type": "json_object"}

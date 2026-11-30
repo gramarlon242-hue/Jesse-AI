@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## Volgende versie
+
+- ‘Open’ met een onbekende naam opent de echte bestemming in plaats van Google-zoekresultaten. ‘Open MrBeast’ opent zijn YouTube-kanaal. Jesse kent nu ruim zestig populaire sites, games en makers, zoals Netflix, TikTok, ChatGPT, Fortnite en IShowSpeed. Voor andere namen stelt het lokale taalmodel een adres voor. Jesse gebruikt dat adres pas als de site echt antwoordt en onthoudt het daarna. Lukt dat niet, dan opent hij direct de beste zoektreffer.
+- Jesse begrijpt gewone zinnen beter, zoals ‘ik wil mrbeast kijken’, ‘zet Netflix aan’, ‘laat me TikTok zien’, ‘zoek katten op YouTube’ en ‘ik heb zin in een potje Fortnite’. Het taalmodel mag alleen namen gebruiken die je zelf hebt genoemd.
+- Jesse heeft een vrolijkere persoonlijkheid en wisselt zijn antwoorden af. Vaste meldingen hebben meerdere varianten en dezelfde zin komt nooit twee keer achter elkaar. Chatantwoorden zijn iets creatiever.
+
 ## 0.7.7
 
 - Webopdrachten uit Chat openen Google Chrome. ‘Open mijn browser’ opent Google en bij ‘open’ met een onbekende naam zoekt Jesse meteen op Google. Een lokale app kun je kiezen met ‘open de app’ en de naam uit het Startmenu.
