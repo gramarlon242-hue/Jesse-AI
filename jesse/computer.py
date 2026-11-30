@@ -14,7 +14,7 @@ from urllib.parse import urlencode, urlsplit
 from .apps import ALIASES, APPS
 from .chrome import open_chrome
 from .phrases import say
-from .web_targets import SITE_NAMES, name_key, named_site
+from .web_targets import CHANNELS, SITE_NAMES, SITES, name_key, named_site, site_action
 from .windows_actions import personal_path, system_action
 
 
@@ -72,10 +72,30 @@ def lookup(name):
     Only name-like text qualifies; a whole sentence ("wie is X? kan je iets openen") goes to the chat instead.
     """
     name = name.strip(' "“”‘’.,!?')
-    if (not name or "?" in name or len(name.split()) > 6 or
+    if (not name or "?" in name or re.fullmatch(NOT_PLACES, name, re.I) or len(name.split()) > 6 or
             re.search(r"\b(?:wie|wat|waarom|hoe|wanneer|welke|kan|kun|wil|je|jij|ik|iets|who|what|why|how)\b", name, re.I)):
         return None
     return "lookup", name, None
+
+
+THINGS = (r"deur|raam|ramen|tv|televisie|verwarming|licht|lichten|lamp|gordijn|gordijnen|koelkast|frigo|oven|"
+          r"wasmachine|vaatwasser|droogkast|auto|garage|kast|lade|fles|doos|pakje|pakket|brief|mond|ogen|hart|boek|"
+          r"vraag|cadeau|cadeautje|poort|hek|kraan|douche|bad|airco|ventilator|radio|muziekinstallatie|speaker|"
+          r"wekker|timer|alarm|herinnering|kamer|winkel|zaak|deur van \w+|rits|tas|jas|map")
+
+
+def unknown_or_lookup(name):
+    """Unknown names: things in the house are never websites; "de/het ..." first asks what is meant."""
+    clean = name.strip(' "“”‘’.,!?')
+    bare = re.sub(r"^(?:de|het|een|mijn|m'n|je|jouw|onze|ons)\s+", "", clean, flags=re.I)
+    last = bare.split()[-1] if bare.split() else ""
+    if (re.fullmatch(THINGS, bare, re.I) or re.fullmatch(NOT_PLACES, bare, re.I)
+            or (len(bare.split()) <= 3 and re.fullmatch(THINGS, last, re.I))):
+        return None
+    action = lookup(clean)
+    if action and bare != clean:
+        return "unknown_target", clean, None
+    return action
 
 
 def roblox_command(text):
@@ -112,8 +132,30 @@ def installed_shortcut(name, alternative=None):
     return None
 
 
+POLITE = r"(?:aub|a\.u\.b\.?|alsjeblieft|alsjeblief|alstublieft|astublieft|asjeblieft|please|pls|plz|graag|dan|nu|maar|ff|effe)"
+NOT_PLACES = (r"bed|school|huis|thuis|werk|buiten|binnen|de wc|wc|toilet|slapen|de winkel|winkel|de kerk|de dokter|de les|"
+              r"les|de klas|klas|mama|papa|oma|opa|jesse|mij|me|jou|je|hem|haar|ons|daar|hier|boven|beneden|het eten|eten")
+
+
+KNOWN_LABELS = {label.casefold(): label for label in SITES if not label.endswith(" op YouTube")}
+KNOWN_LABELS.update({name.casefold(): name + " op YouTube" for name in CHANNELS})
+
+
+def tidy(prompt):
+    """Drop what changes nothing about the request: greetings to Jesse, politeness and filler words."""
+    text = " ".join(prompt.strip().split())
+    text = re.sub(r"^(?:(?:hey|hoi|yo|hallo|oké|ok|oke|euh|eh)\s*,?\s*)?jesse\s*[,:!]?\s+", "", text, flags=re.I)
+    text = re.sub(r"^(?:hey|hoi|yo|oké|ok|oke|euh|eh|allee|allez|ey|hé|he|zeg|kom|oei|nou|nu)\s*,?\s+(?=\S)", "", text, flags=re.I)
+    text = re.sub(r"[\s,]+jesse[.!?]*$", "", text, flags=re.I)
+    text = re.sub(rf"(?:[\s,]+{POLITE})+([.!?]*)$", r"\1", text, flags=re.I)
+    text = re.sub(r"^(?:graag|please)\s+", "", text, flags=re.I)
+    text = re.sub(r"(?<![\w.])(?:even|eens|effe|ff|gauw|snel)(?![\w.])\s*", "", text, flags=re.I).strip()
+    text = re.sub(r"^(?:opne|oepn|opn|ope|opeb|opem|openn)\b", "open", text, flags=re.I)
+    return re.sub(r"\s+([.!?]+)$", r"\1", text)
+
+
 def parse_command(prompt):
-    text = prompt.strip()
+    text = tidy(prompt)
     if re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
         return None
     if re.fullmatch(r"(?:wat (?:kun|kan) j(?:e|ij) (?:allemaal|eigenlijk|zoal|precies)(?: doen)?|wat (?:kun|kan) j(?:e|ij) doen|"
@@ -127,9 +169,11 @@ def parse_command(prompt):
                     r"(?:(?:kun|kan|wil) (?:jij|je) )?(?:mijn |de |deze )?(?:pc|computer|laptop) (?:afzetten|uitzetten|afsluiten)",
                     text.rstrip(".!?"), re.I):
         return "shutdown", "Computer afsluiten", None
-    delete = re.fullmatch(r"(?:verwijder|wis)\s+(?:(?:het |de )?(?:bestand|map)\s+)?(.+)", text, re.I)
-    if delete:
-        return "recycle", "Naar de Prullenbak", delete[1]
+    # Only something that is clearly a file goes to the Recycle Bin: "verwijder de laatste zin" is about the chat.
+    delete = re.fullmatch(r"(?:verwijder|wis|gooi)\s+(?:(?:het |de |mijn )?(bestand|map)\s+)?(.+?)(?:\s+weg)?[.!]?", text, re.I)
+    if delete and (delete[1] or re.search(r"\.[a-z0-9]{1,5}\b|[\\/]|\b(?:uit|in|van) (?:mijn |de )?"
+                                          r"(?:downloads|documenten|bureaublad|desktop|map)\b", delete[2], re.I)):
+        return "recycle", "Naar de Prullenbak", delete[2]
     if re.fullmatch(r"(?:welke vensters (?:staan|zijn) open|toon (?:de )?open vensters)[?!.]?", text, re.I):
         return "windows", "Open vensters", None
     click = re.fullmatch(r'klik op ["“](.+?)["”] in (.+)', text, re.I)
@@ -162,12 +206,39 @@ def parse_command(prompt):
                            r"(?:opzoeken|googlen|op internet zoeken)(?: voor (?:me|mij))?[.!?]?", text, re.I))
     if web and not re.search(r"\b(?:niet|geen)\b", web[1], re.I):
         return google_search(re.sub(r"^(?:even|eens|voor (?:me|mij))\s+", "", web[1].strip(' "“”'), flags=re.I))
+    # "zoek pizza in de buurt" searches; "zoek een rijmwoord" or "zoek het zelf maar uit" is a chat request.
+    plain_search = re.fullmatch(r"zoek\s+(?!(?:een|iets|het|dat|dit|mij|me|je|jezelf|maar|eens|uit|wat)\b)(.+?)[.!?]?",
+                                text, re.I)
+    if plain_search and not re.search(r"\b(?:naam|namen|rijm\w*|woord\w*|synoniem\w*|idee\w*|uit|niet|geen)\b",
+                                      plain_search[1], re.I):
+        return google_search(plain_search[1].strip(' "“”'))
+    # Music and videos without naming YouTube: "speel een liedje van Drake", "zet een filmpje van katten op".
+    media = re.fullmatch(r"(?:speel|zet|draai|start|toon|laat (?:me|mij) (?:horen|zien))\s+(?:een |de |het |wat |iets )?"
+                         r"(?:(?:nieuwste|laatste|nieuwe|leuke|leukste|grappige|grappigste|beste|bekendste) )?"
+                         r"(?:liedje|liedjes|nummer|nummers|song|songs|muziek|filmpje|filmpjes|video|video's|videos|"
+                         r"clip|clips|muziekje)\s+(?:van|over|met)\s+(.+?)(?:\s+(?:op|af|aan|voor (?:me|mij)))?[.!?]?",
+                         text, re.I)
+    media = media or re.fullmatch(r"(?:speel|zet|draai|start)\s+(?:het|dat|een|de)\s+(?:nummer|liedje|lied|song|clip)\s+"
+                                  r"(.+?)(?:\s+(?:op|af|aan))?[.!?]?", text, re.I)
+    if media and not re.search(r"\b(?:niet|geen)\b", media[1], re.I):
+        return youtube_search(media[1].strip(' "“”'))
+    # A known name on its own: "youtube!", "mag ik netflix", "ik wil tiktok".
+    bare = re.sub(r"^(?:mag ik|ik wil|geef me|geef mij|doe maar|nu)\s+", "", text.rstrip("!.? "), flags=re.I)
+    if (label := KNOWN_LABELS.get(bare.casefold())) and len(bare) >= 4:
+        return site_action(label)
     text = re.sub(r"^(?:nee[, ]+|graag\s+)", "", text, flags=re.I)
     # Everyday phrasing: "ik wil mrbeast kijken", "laat me netflix zien", "zet youtube even aan".
     wish = re.fullmatch(r"(?:ik wil(?: graag)?|ik zou graag|laat me|laat mij|mag ik)\s+(?:even\s+|eens\s+)?(.+?)\s+"
                         r"(?:zien|kijken|bekijken|openen|spelen|gebruiken|bezoeken)[.!?]?", text, re.I)
     switch_on = re.fullmatch(r"zet\s+(?:even\s+|eens\s+)?(.+?)\s+(?:aan|op)[.!?]?", text, re.I)
-    for natural in (wish, switch_on):
+    door = (re.fullmatch(r"doe\s+(.+?)\s+open[.!?]?", text, re.I)
+            or re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(.+?)(?:\s+voor (?:me|mij))?\s+open\s?doen[.!?]?", text, re.I))
+    towards = (re.fullmatch(r"(?:ik wil(?: graag)?|ik zou graag|ik wil nu|mag ik)\s+naar\s+(.+?)(?:\s+gaan)?[.!?]?", text, re.I)
+               or re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(?:me|mij)\s+naar\s+(.+?)\s+(?:brengen|sturen|leiden)[.!?]?",
+                               text, re.I))
+    show = re.fullmatch(r"(?:toon|laat zien)\s+(?:me\s+|mij\s+)?(.+?)[.!?]?", text, re.I)
+    boot = re.fullmatch(r"(?:start|zet)\s+(.+?)\s+(?:op|aan)[.!?]?", text, re.I)
+    for natural in (wish, switch_on, door, towards, show, boot):
         if natural and not re.match(r"(?:een|iets|weten|wat|hoe|de (?:pc|computer|laptop)|mijn (?:pc|computer|laptop)|"
                                     r"het (?:licht|geluid|volume))\b", natural[1], re.I):
             text = "open " + natural[1]
@@ -181,7 +252,9 @@ def parse_command(prompt):
         text = text[:browser.start()].strip()
     if re.search(r"\b(?:niet|geen)\b", text, re.I):
         return None
-    reversed_open = re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(.+?)(?: voor mij)?\s+openen[?!.]?", text, re.I)
+    reversed_open = re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(.+?)(?: voor (?:me|mij))?"
+                                 r"(?:\s+(?:kunnen|willen|gaan))?\s+(?:openen|aanzetten|opzetten|starten|opstarten)[?!.]?",
+                                 text, re.I)
     if reversed_open:
         text = "open " + reversed_open[1]
         if inner := browser_suffix.search(text):
@@ -195,6 +268,9 @@ def parse_command(prompt):
         r"|take (?:a )?screenshot)(?: van (?:mijn|het) scherm)?[.!?]?",
         text, re.I,
     ):
+        return "capture", "Hoofdscherm", None
+    if re.fullmatch(r"(?:(?:neem|pak|schiet|maak)\s+)?(?:een |eens een )?(?:screenshot|schermafbeelding|printscreen|schermopname)"
+                    r"(?: maken| nemen)?(?: van (?:mijn|het) scherm)?[.!?]?", text, re.I):
         return "capture", "Hoofdscherm", None
     browser_first = re.fullmatch(rf"(?:open|start) (?:de |mijn )?{BROWSER} en (?:ga naar|open|bezoek) (.+)", text, re.I)
     if browser_first:
@@ -216,13 +292,42 @@ def parse_command(prompt):
     if re.match(r'^["“]?[A-Za-z]:[\\/]', target):
         return "open_path", "Bestand of map", target
     target = re.sub(r"\s+(?:(?:voor (?:me|mij)\s+)?(?:op(?:zoeken|zoekt)|zoeken|vinden)(?:\s+en)?)$", "", target, flags=re.I)
+    page = re.fullmatch(r"(?:(?:de|het|een|hun|zijn|haar|mijn)\s+)?(?:officiële\s+|officiele\s+)?"
+                        r"(?:site|website|webpagina|pagina|webshop|app|homepage)\s+van\s+(.+)", target, re.I)
+    if page:
+        target = page[1].strip()
+        if known := named_site(target):  # "de app van spotify" is simply Spotify
+            return known
+    # "mijn downloads map", "de map downloads"
+    folder_suffix = re.fullmatch(r"(?:(?:mijn|m'n|de|het)\s+)?(.+?)\s*-?(?:map|folder)", target, re.I)
+    if folder_suffix and folder_suffix[1].casefold() in FOLDERS and not browser:
+        return "folder", *FOLDERS[folder_suffix[1].casefold()]
     target_name = re.sub(r"(?:\s+(?:even|eens|alsjeblieft|alstublieft|aub|voor me|voor mij))+(?:[.?!])?$", "", target, flags=re.I)
     supplied_name = re.sub(r"^(?:(?:even|eens|aub)\s+)+", "", target_name, flags=re.I).strip()
     target_name = re.sub(r"^(?:(?:even|eens|mijn|m’n|m'n|de|het|aub)\s+)+", "", target_name, flags=re.I)
     local_app = bool(re.search(r"^(?:app|programma)\s|\sapp[.?!]?$", target_name, re.I))
-    web_only = bool(browser or re.match(r"^(?:website|site|webversie van)\s", target_name, re.I))
+    web_only = bool(browser or page or re.match(r"^(?:website|site|webversie van)\s", target_name, re.I))
     target_name = re.sub(r"^(?:app |programma |website |site |webversie van |map )|\sapp[.?!]?$", "", target_name, flags=re.I)
     target = target_name.strip(' "“”')
+    if page:
+        target = target_name = supplied_name = page[1].strip()
+    # Music and videos: "muziek van coldplay", "filmpjes van honden", "het nummer blinding lights".
+    media = (re.fullmatch(r"(?:(?:de|het|een|wat|leuke|grappige)\s+)?(?:muziek|liedjes?|nummers?|songs?|filmpjes?|"
+                          r"video'?s?|clips?)\s+(?:van|over|met)\s+(.+)", target, re.I)
+             or re.fullmatch(r"(?:het|dat|een)\s+(?:nummer|liedje|lied|song)\s+(.+)", target, re.I))
+    if media and not browser:
+        return youtube_search(media[1].strip())
+    # "het kanaal van MrBeast", "mrbeast zijn kanaal", "MrBeast op YouTube" open the channel.
+    channel = re.fullmatch(r"(?:het |de |zijn |haar )?(?:(?:youtube|yt)(?:[- ]?kanaal)?|kanaal) van (.+)|"
+                           r"(.+?)(?:'s|’s|\s+zijn|\s+haar|\s+z'n|\s+z’n|\s+zn|\s+d'r|\s+der)\s+(?:youtube[- ]?)?kanaal|"
+                           r"(.+?)\s+(?:op|on)\s+youtube", target, re.I)
+    if channel and not web_only:
+        who = next(group for group in channel.groups() if group).strip()
+        found = named_site(who)
+        if found and found[0] == "website" and "youtube.com/@" in found[2]:
+            return found
+        if not re.fullmatch(r"youtube|yt", who, re.I):
+            return youtube_search(who)
     name = target.casefold().rstrip(".!?")
     if not web_only and re.match(r"^(?:(?:even|eens|mijn|de) )*map ", supplied_name, re.I):
         if name in FOLDERS:
@@ -269,11 +374,11 @@ def parse_command(prompt):
         if suggestion := named_site(name, suggest=True):
             return suggestion
     if web_only and name and not re.search(r"[:/\\]", target):
-        return lookup(target)
+        return lookup(target) if page else unknown_or_lookup(target)
     if text.casefold().startswith("start ") and not local_app and not web_only:
         return None
     if not re.search(r"[:/\\]", target):
-        return lookup(supplied_name)
+        return unknown_or_lookup(supplied_name)
     return None
 
 
@@ -338,7 +443,8 @@ def perform(action, target, *, check=lambda: None):
         capture_primary_screen(target)
         return say("screenshot"), target.name
     if kind == "unknown_target":
-        return f"Zal ik op Google zoeken naar ‘{label}’? Je kunt ook het webadres sturen.", None
+        return (f"Bedoel je dat ik ‘{label}’ moet opzoeken en openen? Zeg ‘ja’, ‘zoek maar’ voor Google-resultaten, "
+                f"of stuur het webadres.", None)
     if kind == "missing_app":
         return f"Ik vind ‘{label}’ niet in het Startmenu. Stuur ‘open’ gevolgd door de naam die je daar ziet.", None
     if kind == "choose_site":

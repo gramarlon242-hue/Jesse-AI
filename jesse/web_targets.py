@@ -29,7 +29,7 @@ SITES = {
     "WhatsApp Web": ("https://web.whatsapp.com/", ("whatsapp",)),
     "Spotify": ("https://open.spotify.com/", ()),
     "Discord": ("https://discord.com/app", ()),
-    "YouTube": ("https://www.youtube.com/", ()),
+    "YouTube": ("https://www.youtube.com/", ("yt", "you tube", "youtub")),
     "Roblox": ("https://www.roblox.com/", ()),
     "GitHub": ("https://github.com/", ()),
     "Google": ("https://www.google.com/", ()),

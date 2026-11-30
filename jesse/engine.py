@@ -50,16 +50,28 @@ PERSONALITY = (
     "Claim geen uitgevoerde stap of bestand zonder toolresultaat en verzin geen feiten: zeg eerlijk als je iets niet weet."
 )
 DESKTOP_PLANNER = (
-    "Decide whether the user asks to open, play or show something on their PC. Output one JSON object.\n"
-    '{"action":"open","target":"..."} for a website, app, game, folder, creator or service.\n'
-    '{"action":"youtube","target":"..."} to watch or play a video, song or clip.\n'
+    "Decide whether the user ASKS JESSE to open, play or show something on this PC right now. Output one JSON object.\n"
+    '{"action":"open","target":"..."} for a website, app, game, folder, creator or online service.\n'
+    '{"action":"youtube","target":"..."} to watch or play a video, song, artist or clip.\n'
     '{"action":"search","target":"..."} only when the user explicitly asks to search or google.\n'
-    "{} when it is a normal question or conversation.\n"
-    "Copy the target words exactly from the user. Never invent a URL.\n"
-    'Examples: "kan je even mrbeast voor me opzoeken en openen" -> {"action":"open","target":"mrbeast"}\n'
+    "{} for everything else: questions, opinions, stories about themselves or others, idioms, games or chats with "
+    "Jesse himself, timers, alarms, volume, and anything that is not a website, app, game or video.\n"
+    "When in doubt, output {}. Copy the target words exactly from the user. Never invent a URL.\n"
+    "Examples:\n"
+    '"kan je even mrbeast voor me opzoeken en openen" -> {"action":"open","target":"mrbeast"}\n'
     '"ik heb zin in een potje fortnite" -> {"action":"open","target":"fortnite"}\n'
     '"draai de nieuwste van Drake" -> {"action":"youtube","target":"Drake"}\n'
-    '"wat vind jij van minecraft" -> {}'
+    '"breng me naar de site van de lijn" -> {"action":"open","target":"de lijn"}\n'
+    '"wat vind jij van minecraft" -> {}\n'
+    '"ik speel graag minecraft" -> {}\n'
+    '"mijn broer kijkt altijd youtube" -> {}\n'
+    '"wat moet ik kijken op netflix?" -> {}\n'
+    '"zet een timer van 5 minuten" -> {}\n'
+    '"speel een spelletje met mij" -> {}\n'
+    '"zet je beste beentje voor" -> {}\n'
+    '"open je hart" -> {}\n'
+    '"ik heb zin in pizza" -> {}\n'
+    '"start maar met uitleggen" -> {}'
 )
 CREATION = r"maak|genereer|ontwerp|schrijf|creëer|lever|create|generate|make|design|write|render"
 GENERIC_REFUSAL = re.compile(
@@ -143,13 +155,25 @@ ACTION_WORDS = (r"open|openen|opent|start|starten|opstarten|opzoeken|brengen|nav
                 r"go to|show me")
 
 
+REQUEST_START = r"(?:(?:kan|kun|wil|zou|mag) (?:je|jij)|ik wil|ik zou graag|ik heb zin in|ik wil graag|laat me|laat mij|breng me|"\
+                r"breng mij|open|start|ga|zet|speel|draai|toon|bezoek|zoek|kijk|play|watch|show|launch|go)\b"
+
+
 def indirect_desktop_request(prompt):
-    """Loose phrasing that probably asks Jesse to open, play or show something."""
-    text = prompt.strip()
-    return (len(text) <= 160 and re.search(rf"\b(?:{ACTION_WORDS})\b", text, re.I)
-            and not re.match(r"^(?:hoe|waarom|wat is|wat zijn|wie is|wie was|leg uit|vertel|wanneer|how|why|what|who)\b",
-                             text, re.I)
-            and not re.search(r"\b(?:niet|geen|uitleg|voorbeeld|alsof|betekent|verschil)\b", text, re.I))
+    """Loose phrasing that probably asks Jesse to open, play or show something.
+
+    Only requests qualify. Statements ("ik speel graag minecraft"), other questions ("wat moet ik kijken op
+    netflix?"), games with Jesse ("speel een spelletje met mij") and timers stay in the chat.
+    """
+    text = re.sub(r"^(?:(?:hey|hoi|yo|oké|ok)\s*,?\s*)?(?:jesse\s*[,:!]?\s*)?", "", prompt.strip(), flags=re.I)
+    return bool(
+        len(text) <= 160 and re.search(rf"\b(?:{ACTION_WORDS})\b", text, re.I)
+        and re.match(REQUEST_START, text, re.I)
+        and not re.search(r"\b(?:niet|geen|uitleg|uitleggen|voorbeeld|alsof|betekent|verschil|timer|wekker|alarm|"
+                          r"herinnering|volume|geluid|met (?:mij|me|jou|ons)|samen|tegen (?:mij|me)|hart|beentje|"
+                          r"punten op de i|beginnen|begin)\b", text, re.I)
+        and not re.search(r"\bop (?:een|mijn|m'n|de|je) (?:iphone|ipad|tv|televisie|telefoon|gsm|android|mac|"
+                          r"playstation|ps\d|xbox|switch|tablet)\b", text, re.I))
 
 
 def planned_desktop_action(prompt, raw):
@@ -163,6 +187,7 @@ def planned_desktop_action(prompt, raw):
     if not isinstance(target, str) or not target.strip():
         return None
     target = target.strip(' "“”.!?')
+    target = re.sub(r"^(?:(?:open|start|zet|speel|draai|toon|bezoek|ga naar|kijk|zoek)\s+)+", "", target, flags=re.I)
     # The model may only pick words the user really wrote; it never invents a destination.
     spoken = name_key(prompt)
     if not target or not all(name_key(word) in spoken for word in re.findall(r"\w+", target)):
@@ -174,10 +199,16 @@ def planned_desktop_action(prompt, raw):
         if action and action[0] == "website" and "youtube.com/@" in action[2]:
             return action
         return youtube_search(target)
+    if re.fullmatch(r"(?:wat |iets |een beetje |leuke |chille |rustige )?(?:muziek|liedjes|nummers|songs|filmpjes|video'?s)",
+                    target, re.I) and fields.get("action") in ("open", "youtube"):
+        return youtube_search(target)
     if fields.get("action") == "open":
         action = parse_command("open " + target)
+        if action and action[0] == "lookup":
+            # Jesse does not know this name and only the model thinks it is a site: ask before opening anything.
+            return "unknown_target", action[1], None
         if action and action[0] in ("website", "choose_site", "program", "shortcut", "folder", "app", "app_web",
-                                    "lookup", "roblox_game", "roblox_search"):
+                                    "roblox_game", "roblox_search"):
             return action
     return None
 
@@ -238,8 +269,10 @@ def open_choice_reply(store, conversation, task, prompt):
     yes = answer in ("ja", "ja graag", "graag", "doe maar", "doe het")
     options = question["options"]
     if not options:
-        if yes or answer in ("zoek maar", "zoek op google"):
+        if answer in ("zoek maar", "zoek op google", "google maar"):
             return google_search(question["target"])
+        if yes:
+            return "lookup", question["target"], None
         if " " not in prompt.strip() and "." in prompt:
             address = parse_command("open " + prompt.strip())
             if address and address[0] == "website":
