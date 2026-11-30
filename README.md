@@ -71,6 +71,8 @@ De broncode gebruikt standaard `http://127.0.0.1:8765`. De desktopapp gebruikt p
 
 Bouw met Python, Go en NSIS via `python windows/build.py --output dist`. Het bouwscript gebruikt de gepinde Go-modules, CPython, WebView2-bootstrapper, llama.cpp-engine en Microsoft C++-runtime en maakt een apart SHA-256-bestand.
 
-Publiceer de geteste installer onder `v<versie>/JesseAI-Setup-x64.exe` op de tak `windows-downloads`. Maak met `windows/sign_update.py` en de privépublicatiesleutel een manifest met de volledige commit-SHA van dat bestand. Publiceer daarna het ondertekende manifest als `latest.json` op dezelfde tak. Houd de privésleutel buiten Git.
+Publiceren gaat automatisch. Bij elke push naar `main` met een hogere `__version__` in `jesse/__init__.py` start de workflow **Windows-update publiceren** (`.github/workflows/windows-release.yml`). Die draait alle tests, bouwt de installer en publiceert hem onder `v<versie>/JesseAI-Setup-x64.exe` op de tak `windows-downloads`. Daarna ondertekent hij `latest.json` en rolt het uit. Geïnstalleerde apps vinden de update binnen vijftien minuten, of meteen via **Opnieuw starten**.
+
+Eenmalig nodig: zet de Ed25519-privésleutel waarmee eerdere updates zijn ondertekend (PEM-tekst) als repository-geheim `JESSE_UPDATE_KEY`, via **Settings → Secrets and variables → Actions**. De workflow controleert of de sleutel bij de publieke sleutel in de app past en weigert anders te publiceren. Houd de privésleutel buiten Git. Handmatig publiceren kan nog steeds met `windows/publish_release.sh`.
 
 Zie [voortgang](PROGRESS.md), [architectuur](ARCHITECTURE.md), [ontwikkeling](DEVELOPMENT_PLAN.md), [taken](TASKS.md), [beveiliging](SECURITY.md), [testresultaten](TEST_RESULTS.md) en [wijzigingen](CHANGELOG.md).

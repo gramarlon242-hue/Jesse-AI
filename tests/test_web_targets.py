@@ -63,16 +63,17 @@ class NamedDestinations(TestCase):
                 self.assertIn("Google Agenda", say("die van Google"))
                 self.assertIn("Google Drive", say("open drvie"))
                 self.assertIn("Google Drive", say("ja graag"))
-                self.assertIn("zoekresultaten", say("open Mijn Studieportaal"))
+                self.assertIn("Bedoel je", say("open Mijn Studieportaal"))
+                self.assertIn("beste", say("ja"))
                 say("open https://example.com/AbC")
                 say("open google dirve")
                 self.assertIn("niets geopend", say("laat maar"))
                 save_address(app.store, "appflowy", "https://example.com/eigen")
-                self.assertIn("Chrome", say("open AppFlowy in Chrome"))
+                self.assertIn("AppFlowy", say("open AppFlowy in Chrome"))
                 self.assertEqual([call.args[0] for call in browser.call_args_list], [
                     "https://drive.google.com/", "https://onedrive.live.com/", "https://outlook.live.com/mail/",
                     "https://calendar.google.com/", "https://drive.google.com/",
-                    "https://www.google.com/search?q=Mijn+Studieportaal", "https://example.com/AbC", "https://example.com/eigen",
+                    "https://duckduckgo.com/?q=%5CMijn%20Studieportaal", "https://example.com/AbC", "https://example.com/eigen",
                 ])
             app.models.candidates.assert_not_called()
 
@@ -86,7 +87,7 @@ class NamedDestinations(TestCase):
                     self.assertEqual(parse_command(prompt), ("website", "Google", "https://www.google.com/"))
             shortcut.assert_not_called()
         with patch("jesse.computer.installed_shortcut", return_value=None):
-            self.assertEqual(parse_command("open Cinema Noord")[2], "https://www.google.com/search?q=Cinema+Noord")
+            self.assertEqual(parse_command("open Cinema Noord"), ("lookup", "Cinema Noord", None))
         self.assertEqual(parse_command("open AppFlowy")[0], "app_web")
         self.assertEqual(parse_command("open de app AppFlowy")[0], "app")
 

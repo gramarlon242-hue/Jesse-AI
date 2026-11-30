@@ -54,12 +54,17 @@ ASSISTANT = Model("Qwen3.5-2B", "Qwen3.5-2B-Q4_K_M.gguf", "f6d5376be1edb4d416d56
 DETAILED = Model("Qwen3.5-4B", "Qwen3.5-4B-Q4_K_M.gguf", "e87f176479d0855a907a41277aca2f8ee7a09523",
                  2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
                  "unsloth/Qwen3.5-4B-GGUF")
+SMART = Model("Qwen3.5-9B", "Qwen3.5-9B-Q4_K_M.gguf", "3885219b6810b007914f3a7950a8d1b469d598a5",
+              5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+              "unsloth/Qwen3.5-9B-GGUF")
 
 
-def preferred_chat_model(ram, data):
+def preferred_chat_model(ram, data, threads=0):
     folder = data / "models"
     free = shutil.disk_usage(data).free
-    for model, minimum in ((DETAILED, 11), (ASSISTANT, 7)):
+    # The 9B model is much smarter but needs a 16 GB pc with a reasonably fast processor.
+    options = ((SMART, 15), (DETAILED, 11), (ASSISTANT, 7)) if threads >= 8 else ((DETAILED, 11), (ASSISTANT, 7))
+    for model, minimum in options:
         path = folder / model.filename
         if ram >= minimum * 1024 ** 3 and (file_size(path) == model.size or
                 free >= remaining_bytes(path, model, parallel=True) + 250 * BLOCK):
@@ -81,7 +86,8 @@ class DesktopSetup:
             self.directory /= "vision"
         self.threads = max(1, min(hardware["threads"] or 1, 6))
         ram = hardware.get("ram_bytes") or 0
-        self.preferred = VISION if vision else preferred_chat_model(ram, data)
+        self.preferred = VISION if vision else preferred_chat_model(ram, data, hardware["threads"] or 0)
+        self.upgrade = None
         self.model = self.preferred
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -145,6 +151,14 @@ class DesktopSetup:
                 return
             model = self.preferred
             target = self.directory / model.filename
+            current = self.directory / DETAILED.filename
+            if model is SMART and not verified_file(target, SMART) and verified_file(current, DETAILED):
+                # Keep chatting with the 4B model now; the smarter model downloads quietly for the next start.
+                self.upgrade = threading.Thread(target=self.fetch_quietly, args=(SMART, target), daemon=True)
+                self.upgrade.start()
+                with self.lock:
+                    self.model = model = DETAILED
+                target = current
             try:
                 if model is COMPACT:
                     target = self.compact_model_path(self.directory)
@@ -154,7 +168,8 @@ class DesktopSetup:
                         raise RuntimeError(f"Er is onvoldoende vrije ruimte voor {model.name}.")
                     download_model(model, target, self.stopped, self.set_status)
             except (OSError, RuntimeError):
-                fallbacks = (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT)
+                fallbacks = ((DETAILED, ASSISTANT, COMPACT, STANDARD, LIGHT) if model is SMART else
+                             (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT))
                 for fallback in fallbacks:
                     previous = self.directory / fallback.filename
                     if self.stopped.is_set():
@@ -180,6 +195,13 @@ class DesktopSetup:
         except OSError:
             logging.exception("Local desktop model setup failed")
             self.set_status("failed", "Jesse kon het model niet voorbereiden. Controleer je internetverbinding en probeer opnieuw.")
+
+    def fetch_quietly(self, model, target):
+        try:
+            if self.has_space(model):
+                download_model(model, target, self.stopped, lambda *_: None)
+        except (OSError, RuntimeError):
+            logging.info("Background download of %s did not finish", model.name)
 
     def compact_model_path(self, root):
         # Photo and compact chat can request the same weights simultaneously.
@@ -224,7 +246,7 @@ class DesktopSetup:
             self.process = subprocess.Popen([
                 str(runtime), "--model", str(target), "--alias", self.model.name,
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
-                "--ctx-size", "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
+                "--ctx-size", "8192" if self.model is SMART else "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
                 "--parallel", "1", "--threads", str(self.threads),
                 "--n-gpu-layers", "999" if device == "Vulkan" else "0", "--no-webui", *vision_args,
             ], cwd=runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

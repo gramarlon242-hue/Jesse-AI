@@ -1,5 +1,27 @@
 # Wijzigingen
 
+## 0.7.9
+
+- Nieuwe versies worden automatisch gebouwd, ondertekend en uitgerold zodra ze in `main` staan. Je hoeft Jesse alleen opnieuw te starten.
+- Jesse begrijpt gewone zinnen veel beter. Hij is getest met 321 zinnen in drie examens, met en zonder taalmodel. Het derde examen was geschreven nadat het afstellen klaar was. Daarop haalde hij eerst 44 van 50 en na algemene verbeteringen 50 van 50, ook met het echte Qwen3.5-4B-model. De examens draaien voortaan mee met elke test.
+- Elke manier om ‘open’ te zeggen werkt: ‘doe youtube open’, ‘tiktok opendoen’, ‘toon me youtube’, ‘start roblox op’, ‘ik wil naar netflix’, ‘kan je me naar youtube brengen’, ‘netflix aanzetten’, ‘youtube!’ en ‘mag ik youtube’. Beleefdheidswoorden (‘aub’, ‘even’, ‘alsjeblieft’) en aanspreekvormen (‘hey jesse’, ‘allee’, ‘yo’) maken niet meer uit. Ook een typfout in ‘open’ (‘opne’) wordt herkend.
+- ‘de site van colruyt’, ‘de app van spotify’, ‘de youtube van mrbeast’, ‘mrbeast zn kanaal’ en ‘mijn downloads map’ openen de juiste bestemming. Muziek en video’s werken zonder het woord YouTube: ‘speel een liedje van Drake’, ‘zet muziek van Coldplay op’, ‘speel het nummer Blinding Lights’, ‘ik wil filmpjes van honden zien’.
+- Jesse doet niets als je niets vraagt. Uitspraken (‘ik speel graag minecraft’, ‘mijn zus is verslaafd aan tiktok’), andere vragen (‘wat moet ik kijken op netflix?’), dingen in huis (‘open de deur’, ‘zet de tv aan’, ‘start de auto’), timers, spelletjes met Jesse zelf en uitdrukkingen (‘zet je beste beentje voor’) blijven in de chat.
+- ‘Verwijder de laatste zin’, ‘wis dat’ en ‘verwijder dit gesprek’ sturen niets meer naar de Prullenbak. Daarvoor moet het duidelijk om een bestand gaan, zoals ‘verwijder verslag.pdf uit downloads’. Windows vraagt daarna nog steeds om bevestiging.
+- Bij een onbekende naam die alleen het taalmodel als website ziet, of die met ‘de’ of ‘het’ begint, vraagt Jesse eerst: ‘Bedoel je dat ik … moet opzoeken en openen?’. Zeg ‘ja’ om hem te openen of ‘zoek maar’ voor zoekresultaten.
+
+## 0.7.8
+
+- Op een pc met minstens 16 GB werkgeheugen en 8 processorthreads gebruikt Jesse het slimmere Qwen3.5-9B (circa 5,7 GB). Wie al het 4B-model heeft, blijft daarmee chatten. Het 9B-model downloadt ondertussen op de achtergrond en Jesse gebruikt het vanaf de volgende start.
+- Bij vragen als ‘wie is MrBeast?’ of ‘wat is Minecraft?’ zoekt Jesse eerst gratis de feiten op Wikipedia op. Het antwoord vermeldt de bron. Zonder internet antwoordt hij zoals voorheen.
+- Bij moeilijke vragen, zoals uitleg, rekenwerk of code, denkt Jesse eerst na voordat hij antwoordt. Dat gebeurt met een Vulkan-grafische kaart of in de modus Hoge kwaliteit. Op alleen een processor zou dat minutenlang duren.
+- Jesse volgt het gesprek: na ‘wie is IShowSpeed?’ opent ‘open zijn kanaal’ het juiste YouTube-kanaal. Als Jesse zelf iets aanbiedt (‘Wil je dat ik zijn kanaal open?’), voert ‘ja’ dat ook uit.
+- ‘Zoek naar …’, ‘google …’ en ‘kan je … opzoeken?’ openen zoekresultaten. ‘Wat kan je allemaal?’ geeft een eerlijk overzicht. Jesse stelt geen functies meer voor die hij niet heeft en vertelt meteen een mop als je erom vraagt.
+- Een voorgesteld webadres gebruikt Jesse alleen als het bij je vraag past en de pagina de naam echt noemt. ‘Open mijn bank’ opent dus niet zomaar een willekeurige winkel.
+- ‘Open’ met een onbekende naam opent de echte bestemming in plaats van Google-zoekresultaten. ‘Open MrBeast’ opent zijn YouTube-kanaal. Jesse kent nu ruim zestig populaire sites, games en makers, zoals Netflix, TikTok, ChatGPT, Fortnite en IShowSpeed. Voor andere namen stelt het lokale taalmodel een adres voor. Jesse gebruikt dat adres pas als de site echt antwoordt en onthoudt het daarna. Lukt dat niet, dan opent hij direct de beste zoektreffer.
+- Jesse begrijpt gewone zinnen beter, zoals ‘ik wil mrbeast kijken’, ‘zet Netflix aan’, ‘laat me TikTok zien’, ‘zoek katten op YouTube’ en ‘ik heb zin in een potje Fortnite’. Het taalmodel mag alleen namen gebruiken die je zelf hebt genoemd.
+- Jesse heeft een vrolijkere persoonlijkheid en wisselt zijn antwoorden af. Vaste meldingen hebben meerdere varianten en dezelfde zin komt nooit twee keer achter elkaar. Chatantwoorden zijn iets creatiever.
+
 ## 0.7.7
 
 - Webopdrachten uit Chat openen Google Chrome. ‘Open mijn browser’ opent Google en bij ‘open’ met een onbekende naam zoekt Jesse meteen op Google. Een lokale app kun je kiezen met ‘open de app’ en de naam uit het Startmenu.
