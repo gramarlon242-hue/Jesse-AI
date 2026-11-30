@@ -26,6 +26,22 @@ Examples:
 "iets raars dat je niet kent" -> {}"""
 
 ACCEPTED = {401, 403, 405, 429, 503}  # the site exists but blocks automated checks
+FILLER = {"mijn", "m'n", "de", "het", "een", "van", "voor", "op", "the", "my", "site", "website", "app", "pagina",
+          "officiele", "officiële", "official", "online", "nl", "be", "com", "www"}
+
+
+def words(name):
+    return [w for w in re.findall(r"\w+", name.casefold()) if len(w) >= 2 and w not in FILLER]
+
+
+def related(name, *texts):
+    """The guess must be about what the user asked for, e.g. not ah.nl for "mijn bank"."""
+    wanted = words(name)
+    if not wanted:
+        return False
+    haystack = " ".join(texts).casefold()
+    squashed = re.sub(r"[^\w]", "", haystack)
+    return "".join(wanted) in squashed or any(len(w) >= 3 and w in haystack for w in wanted)
 
 
 def learned_key(name):
@@ -63,15 +79,21 @@ def safe_url(url):
     return url.strip()
 
 
-def reachable(url, timeout=5):
-    """True when the address answers like a real page (YouTube returns 404 for unknown handles)."""
+def reachable(url, name="", timeout=5):
+    """True when the address answers like a real page that is about `name`.
+
+    YouTube returns 404 for unknown handles; a page that never mentions the name is a wrong guess.
+    """
     request = Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JesseAI",
                                     "Accept-Language": "nl,en;q=0.8"})
     try:
         with urlopen(request, timeout=timeout) as response:
-            return response.status < 400
+            if response.status >= 400:
+                return False
+            page = response.read(300_000).decode("utf-8", "ignore")
+            return not name or related(name, response.geturl(), page)
     except HTTPError as exc:
-        return exc.code in ACCEPTED
+        return exc.code in ACCEPTED and (not name or related(name, url))
     except (URLError, OSError, ValueError):
         return False
 
@@ -103,7 +125,7 @@ def resolve(store, name, ask=None, check=None):
         return found
     if ask:
         guess = proposal(ask(name))
-        if guess and (check or reachable)(guess[1]):
+        if guess and related(name, *guess) and (check or reachable)(guess[1], name):
             remember(store, name, *guess)
             return "website", *guess
     return best_result(name)

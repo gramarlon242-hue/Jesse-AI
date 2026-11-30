@@ -67,8 +67,15 @@ def youtube_search(label):
 
 
 def lookup(name):
-    """An unknown destination: the engine finds the real site instead of showing search results."""
-    return "lookup", name.strip(' "“”‘’.,!?'), None
+    """An unknown destination: the engine finds the real site instead of showing search results.
+
+    Only name-like text qualifies; a whole sentence ("wie is X? kan je iets openen") goes to the chat instead.
+    """
+    name = name.strip(' "“”‘’.,!?')
+    if (not name or "?" in name or len(name.split()) > 6 or
+            re.search(r"\b(?:wie|wat|waarom|hoe|wanneer|welke|kan|kun|wil|je|jij|ik|iets|who|what|why|how)\b", name, re.I)):
+        return None
+    return "lookup", name, None
 
 
 def roblox_command(text):
@@ -109,6 +116,9 @@ def parse_command(prompt):
     text = prompt.strip()
     if re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
         return None
+    if re.fullmatch(r"(?:wat (?:kun|kan) j(?:e|ij) (?:allemaal|eigenlijk|zoal|precies)(?: doen)?|wat (?:kun|kan) j(?:e|ij) doen|"
+                    r"wat zijn je (?:functies|mogelijkheden)|help|hulp|what can you do)[?!.]?", text, re.I):
+        return "help", "Computer", None
     if re.fullmatch(r"(?:wat (?:kun|kan) j(?:e|ij) (?:op|met) (?:mijn|deze) (?:pc|computer)|"
                     r"(?:kan|kun) j(?:e|ij) (?:mijn|de) (?:pc|computer) (?:aanraken|besturen))[?!.]?", text, re.I):
         return "help", "Computer", None
@@ -145,6 +155,13 @@ def parse_command(prompt):
         if channel and channel[0] == "website" and "youtube.com/@" in channel[2]:
             return channel
         return youtube_search(wanted)
+    web = (re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij) )?(?:even |eens )?(?:zoeken|googlen|zoek|google)\s+"
+                        r"(?:op (?:internet|het internet|het web|google)\s+)?(?:naar|op)\s+(.+?)[.!?]?", text, re.I)
+           or re.fullmatch(r"(?:google|googel)\s+(?:even |eens )?(?!naar\b)(.+?)[.!?]?", text, re.I)
+           or re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij) )?(?:even |eens |voor (?:me|mij) )*(.+?)\s+"
+                           r"(?:opzoeken|googlen|op internet zoeken)(?: voor (?:me|mij))?[.!?]?", text, re.I))
+    if web and not re.search(r"\b(?:niet|geen)\b", web[1], re.I):
+        return google_search(re.sub(r"^(?:even|eens|voor (?:me|mij))\s+", "", web[1].strip(' "“”'), flags=re.I))
     text = re.sub(r"^(?:nee[, ]+|graag\s+)", "", text, flags=re.I)
     # Everyday phrasing: "ik wil mrbeast kijken", "laat me netflix zien", "zet youtube even aan".
     wish = re.fullmatch(r"(?:ik wil(?: graag)?|ik zou graag|laat me|laat mij|mag ik)\s+(?:even\s+|eens\s+)?(.+?)\s+"
@@ -198,6 +215,7 @@ def parse_command(prompt):
         return "folder", "Schijf " + letter, letter + ":\\"
     if re.match(r'^["“]?[A-Za-z]:[\\/]', target):
         return "open_path", "Bestand of map", target
+    target = re.sub(r"\s+(?:(?:voor (?:me|mij)\s+)?(?:op(?:zoeken|zoekt)|zoeken|vinden)(?:\s+en)?)$", "", target, flags=re.I)
     target_name = re.sub(r"(?:\s+(?:even|eens|alsjeblieft|alstublieft|aub|voor me|voor mij))+(?:[.?!])?$", "", target, flags=re.I)
     supplied_name = re.sub(r"^(?:(?:even|eens|aub)\s+)+", "", target_name, flags=re.I).strip()
     target_name = re.sub(r"^(?:(?:even|eens|mijn|m’n|m'n|de|het|aub)\s+)+", "", target_name, flags=re.I)
@@ -262,10 +280,13 @@ def parse_command(prompt):
 def perform(action, target, *, check=lambda: None):
     kind, label, value = action
     if kind == "help":
-        return ("Zeker! Ik kan op deze pc websites, apps, games, YouTube-kanalen en mappen openen, op YouTube of Google "
-                "zoeken en screenshots maken. Ook kan ik vensters tonen, op een knop klikken, bestanden naar de Prullenbak "
-                "verplaatsen en je pc afsluiten. Probeer bijvoorbeeld ‘open MrBeast’, ‘zet Netflix aan’, "
-                "‘zoek katten op YouTube’ of ‘maak een screenshot’. 😄", None)
+        return ("Best veel! 😄\n\n"
+                "- **Openen:** websites, apps, games, YouTube-kanalen en mappen. Probeer ‘open MrBeast’ of ‘zet Netflix aan’.\n"
+                "- **Zoeken:** op YouTube of Google, bijvoorbeeld ‘zoek katten op YouTube’.\n"
+                "- **Vragen beantwoorden:** ik zoek feiten op Wikipedia op en reken sommen exact uit.\n"
+                "- **Maken:** afbeeldingen, documenten (PDF, Word, Excel, PowerPoint), voice-overs, korte video's en muziek.\n"
+                "- **Je pc:** screenshots, foto's bekijken, vensters bedienen, bestanden naar de Prullenbak en je pc afsluiten.\n\n"
+                "Zeg maar wat je wilt!", None)
     if kind in ("open_path", "list_files"):
         try:
             path = personal_path(value)

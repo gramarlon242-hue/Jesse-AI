@@ -149,7 +149,8 @@ class Models:
         rows.sort(key=lambda model: (not model["size"], model["size"] if mode == "fast" else -model["size"]))
         return rows
 
-    def stream(self, model, messages, *, structured=False, max_tokens=None):
+    def stream(self, model, messages, *, structured=False, max_tokens=None, thinking=None):
+        """thinking: optional callback; when given, the model reasons first and the reasoning goes there."""
         limit = max_tokens or (768 if structured else 2048)
         if model["source"] == "Ollama":
             payload = {
@@ -160,12 +161,14 @@ class Models:
             if structured:
                 payload["format"] = "json"
             if re.match(r"^qwen3(\.5)?[:\-]|^deepseek-r1[:\-]", model["name"]):
-                payload["think"] = False
+                payload["think"] = bool(thinking)
             with request(OLLAMA, "/api/chat", payload, timeout=120) as response:
                 for line in response:
                     chunk = json.loads(line)
                     if chunk.get("error"):
                         raise RuntimeError(chunk["error"])
+                    if thinking and chunk.get("message", {}).get("thinking"):
+                        thinking(chunk["message"]["thinking"])
                     yield chunk.get("message", {}).get("content", "")
                     if chunk.get("done"):
                         return
@@ -188,7 +191,10 @@ class Models:
                 payload["repeat_penalty"] = 1.12
                 payload["cache_prompt"] = True
             if model["name"].startswith("Qwen3.5-"):
-                payload["chat_template_kwargs"] = {"enable_thinking": False}
+                payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
+                if thinking:
+                    payload["reasoning_format"] = "deepseek"  # reasoning arrives apart from the answer
+                    payload["temperature"] = 0.6
             if model["vision"]:
                 payload["temperature"] = 0.35
                 payload["repeat_penalty"] = 1.16
@@ -211,7 +217,10 @@ class Models:
                     if chunk.get("error"):
                         raise RuntimeError(chunk["error"])
                     if chunk.get("choices"):
-                        yield chunk["choices"][0]["delta"].get("content") or ""
+                        delta = chunk["choices"][0]["delta"]
+                        if thinking and delta.get("reasoning_content"):
+                            thinking(delta["reasoning_content"])
+                        yield delta.get("content") or ""
         raise RuntimeError("Het model heeft de stream voortijdig afgesloten.")
 
 

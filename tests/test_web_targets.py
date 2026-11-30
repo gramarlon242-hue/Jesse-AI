@@ -68,7 +68,7 @@ class NamedDestinations(TestCase):
                 say("open google dirve")
                 self.assertIn("niets geopend", say("laat maar"))
                 save_address(app.store, "appflowy", "https://example.com/eigen")
-                self.assertIn("Chrome", say("open AppFlowy in Chrome"))
+                self.assertIn("AppFlowy", say("open AppFlowy in Chrome"))
                 self.assertEqual([call.args[0] for call in browser.call_args_list], [
                     "https://drive.google.com/", "https://onedrive.live.com/", "https://outlook.live.com/mail/",
                     "https://calendar.google.com/", "https://drive.google.com/",

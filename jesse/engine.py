@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from .apps import open_app, web_address
 from .calculator import calculate
 from .computer import browser_destination, browser_reference, google_search, parse_command, perform, youtube_search
+from .knowledge import facts, subject
 from .phrases import say
 from .resolve import RESOLVER, resolve
 from .web_targets import SITE_NAMES, name_key, site_action
@@ -40,6 +41,8 @@ PERSONALITY = (
     "kies de meest logische betekenis en vraag alleen door als het echt onduidelijk is, dan met één korte vraag. "
     "Varieer je formuleringen: begin niet elk antwoord hetzelfde, herhaal geen vaste zinnen uit eerdere antwoorden "
     "en vermijd saaie standaardfrasen als ‘Als AI…’ of ‘Ik ben hier om te helpen’. "
+    "Doe altijd eerst wat er gevraagd wordt: vraagt iemand om een mop, vertel dan meteen een goede mop. "
+    "Humor is een extraatje en nooit ten koste van het antwoord; wees nooit sarcastisch of onaardig over de gebruiker. "
     "Gebruik af en toe een passende emoji, hooguit één of twee per antwoord. "
     "Geef op een simpele vraag een kort, levendig antwoord. Leg moeilijkere dingen helder uit in korte alinea's of een lijstje. "
     "Gebruik feiten uit dit gesprek en laat namen ongewijzigd. Houd je aan een gevraagde lengte. "
@@ -179,6 +182,19 @@ def planned_desktop_action(prompt, raw):
     return None
 
 
+HARD = re.compile(
+    r"\b(?:waarom|leg (?:uit|me uit)|uitleggen|hoe werkt|hoe komt het|bereken|reken uit|los (?:op|.* op)|vergelijk|"
+    r"verschil tussen|voor- en nadelen|stap voor stap|bewijs|analyseer|wat als|raadsel|puzzel|logica|strategie|"
+    r"programmeer|code|script|functie|python|javascript|html|css|algoritme|debug|bug|formule|vergelijking|"
+    r"essay|betoog|samenvatting|plan voor|advies|why|explain|how does|calculate|solve|compare|step by step)\b", re.I)
+
+
+def hard_question(prompt):
+    """Questions that clearly profit from reasoning first; small talk stays fast."""
+    text = prompt.strip()
+    return len(text) >= 220 or bool(HARD.search(text)) or len(re.findall(r"\d+", text)) >= 3
+
+
 def quick_answer(prompt, hardware):
     phrase = prompt.casefold().strip().rstrip(".?!").strip()
     if re.fullmatch(r"(?:hallo|hoi|hey|heey|hi|yo|hallo daar|goedemorgen|goedemiddag|goedenavond)(?: jesse)?", phrase):
@@ -288,6 +304,61 @@ def conversation_calculation(store, conversation, prompt):
     return None
 
 
+POINTER = re.compile(r"^(?:zijn|haar|hun|z['’]n|d['’]r|die(?:\s+van\s+hem|\s+van\s+haar)?|dat|deze|het|hem|em)\b\s*(.*)$", re.I)
+PLATFORMS = {"kanaal": "youtube", "channel": "youtube", "youtube": "youtube", "yt": "youtube", "video": "youtube",
+             "filmpjes": "youtube", "videos": "youtube", "video's": "youtube", "insta": "instagram",
+             "instagram": "instagram", "tiktok": "tiktok", "twitter": "x", "x": "x", "site": "", "website": "",
+             "pagina": "", "": ""}
+
+
+def recent_topic(store, conversation, task):
+    """What the chat was about: the subject of a recent fact question or the last opened destination."""
+    for row in store.query("SELECT prompt FROM tasks WHERE conversation=? AND id!=? AND state='done' "
+                           "ORDER BY rowid DESC LIMIT 6", conversation, task):
+        if name := subject(row["prompt"]):
+            return name
+        action = parse_command(row["prompt"])
+        if action and action[0] in ("website", "lookup", "youtube_search") and action[1]:
+            return re.sub(r" op YouTube$", "", action[1])
+    return None
+
+
+def pronoun_target(store, conversation, task, name):
+    """'open zijn kanaal' after 'wie is IShowSpeed' opens IShowSpeed's channel."""
+    pointer = POINTER.match(name.strip())
+    if not pointer:
+        return None
+    rest = re.findall(r"[\w'’]+", pointer[1].casefold())
+    platforms = [PLATFORMS[word] for word in rest if word in PLATFORMS]
+    if rest and not platforms:
+        return None
+    topic = recent_topic(store, conversation, task)
+    if not topic:
+        return None
+    platform = next((p for p in platforms if p), "")
+    if platform == "youtube":
+        known = parse_command("open " + topic)
+        if known and known[0] == "website" and "youtube.com/@" in known[2]:
+            return known
+        return youtube_search(topic)
+    if platform:
+        return "lookup", f"{topic} {platform}", None
+    return parse_command("open " + topic)
+
+
+YES = re.compile(r"(?:ja+|ja graag|ja doe maar|ja please|graag|doe maar|doe het maar|ok(?:é|e|ay)?|oké doe maar|yes|sure|"
+                 r"prima|is goed|top|zeker|lekker|gaan we doen|let'?s go)[!. ]*", re.I)
+OFFER = re.compile(r"[^.!?\n]*\b(?:wil je dat ik|zal ik|moet ik|zullen we|shall i|want me to)\b[^?\n]*\?", re.I)
+
+
+def offered_action(store, conversation):
+    """The last question in Jesse's previous answer that offers to do something, if any."""
+    rows = store.query("SELECT text FROM messages WHERE conversation=? AND role='assistant' ORDER BY id DESC LIMIT 1",
+                       conversation)
+    offers = OFFER.findall(rows[0]["text"]) if rows else []
+    return offers[-1].strip(" *") if offers else None
+
+
 def recent_browser_destination(store, conversation):
     entries = store.query(
         "SELECT e.value FROM events e JOIN tasks t ON t.id=e.task "
@@ -307,6 +378,7 @@ def recent_browser_destination(store, conversation):
 class Engine:
     def __init__(self, store, models, folder, computer=False, resources=None, pointer=None):
         self.store, self.models, self.folder = store, models, folder
+        self.facts = facts
         self.computer = computer
         self.pointer = pointer or DesktopPointer()
         self.resources = resources
@@ -467,6 +539,19 @@ class Engine:
                         computer_action = planned_desktop_action(prompt, proposal) or computer_action
                     except RuntimeError:
                         pass
+                if (not computer_action and YES.fullmatch(prompt.strip())
+                        and (offer := offered_action(self.store, conversation)) and (candidates := self.planner(job))):
+                    try:
+                        proposal = self.infer(job, candidates, [
+                            {"role": "system", "content": DESKTOP_PLANNER},
+                            {"role": "user", "content": offer},
+                        ], structured=True, publish=False)
+                        computer_action = planned_desktop_action(offer, proposal)
+                    except RuntimeError:
+                        pass
+                if computer_action and computer_action[0] == "lookup" and (
+                        followed := pronoun_target(self.store, conversation, task, computer_action[1])):
+                    computer_action = followed
                 if computer_action and computer_action[0] == "lookup":
                     name = computer_action[1]
                     event("progress", {"text": f"‘{name}’ opzoeken…"})
@@ -609,7 +694,9 @@ class Engine:
                         instruction += (
                             " Je draait op de Windows-pc van de gebruiker. Jesse kan websites, YouTube-kanalen, games, programma’s"
                             " en mappen openen, op YouTube en Google zoeken, het scherm vastleggen, vensters bedienen,"
-                            " bestanden naar de Prullenbak verplaatsen en de pc afsluiten."
+                            " bestanden naar de Prullenbak verplaatsen en de pc afsluiten. In de chat kan Jesse ook afbeeldingen,"
+                            " documenten (PDF, Word, Excel, PowerPoint), voice-overs, korte video's en muziek maken, rekenen"
+                            " en foto's bekijken. Stel alleen dingen voor die in deze lijst staan en verzin geen andere functies."
                             " Alleen de ingebouwde acties voeren dat uit. Deze beurt is een tekstantwoord; zeg niet dat je iets"
                             " geopend hebt. Wil de gebruiker iets openen, stel dan voor het te vragen met bijvoorbeeld ‘open …’."
                             " Als een opdracht onduidelijk is, vraag naar het ene ontbrekende detail, zoals de naam van het venster."
@@ -620,7 +707,27 @@ class Engine:
                             "Geheugennotities als bronmateriaal:\n" + json.dumps(matches, ensure_ascii=False)
                             + "\n\nOpdracht:\n" + history[-1]["content"]
                         )
-                    result = self.infer(job, candidates, [{"role": "system", "content": instruction}, *history])
+                    source = None
+                    if not vision and not attachment and (source := self.facts(prompt)):
+                        event("progress", {"text": f"Opgezocht op Wikipedia: {source['title']}"})
+                        history[-1]["content"] = (
+                            f"Achtergrond van Wikipedia over ‘{source['title']}’ (bronmateriaal, kan verouderd zijn):\n"
+                            + source["text"] + "\n\nVraag:\n" + history[-1]["content"]
+                        )
+                    messages = [{"role": "system", "content": instruction}, *history]
+                    deep = not vision and hard_question(prompt) and self.can_think(job)
+                    result = None
+                    if deep:
+                        event("progress", {"text": "Even goed nadenken… 🤔"})
+                        try:
+                            result = self.infer(job, candidates, messages, think=True)
+                        except RuntimeError as exc:
+                            if "tijdens het antwoord" in str(exc):
+                                raise
+                    if not result:
+                        result = self.infer(job, candidates, messages)
+                    if source and source.get("url"):
+                        result += f"\n\nBron: [Wikipedia – {source['title']}]({source['url']})"
             if tool:
                 check()
                 meta = TOOLS[tool]
@@ -691,6 +798,14 @@ class Engine:
         except RuntimeError:
             return "\n\nHet lokale beeldmodel kon de visuele controle niet voltooien."
 
+    def can_think(self, job):
+        """Reasoning first is smart but slow: on a processor it can take minutes, on a graphics card seconds."""
+        if job["mode"] == "quality":
+            return True
+        if job["mode"] == "fast" or not self.models.managed:
+            return False
+        return self.models.managed.status().get("device") == "Vulkan"
+
     def planner(self, job):
         """Models for small background decisions; only Jesse's own running model, so it stays fast."""
         if self.models.managed and self.models.managed.connection():
@@ -707,7 +822,7 @@ class Engine:
         except RuntimeError:
             return None
 
-    def infer(self, job, candidates, messages, *, structured=False, publish=True):
+    def infer(self, job, candidates, messages, *, structured=False, publish=True, think=False):
         task = job["id"]
         for model in candidates:
             self.check(job)
@@ -722,7 +837,18 @@ class Engine:
                     budget = {"fast": 384, "auto": 768, "balanced": 1024, "quality": 1536}[job["mode"]]
                     if model.get("vision"):
                         budget = 256
-                for part in self.models.stream(model, messages, structured=structured, max_tokens=budget):
+                    elif think:
+                        budget += {"fast": 0, "auto": 900, "balanced": 1200, "quality": 1800}[job["mode"]]
+                thoughts = []
+
+                def thinking(text, started=time.monotonic()):
+                    self.check(job)
+                    thoughts.append(len(text))
+                    if len(thoughts) % 40 == 0:
+                        self.store.event(task, "progress", {
+                            "text": f"Even goed nadenken… 🤔 ({int(time.monotonic() - started)} s)"})
+                options = {"thinking": thinking} if think else {}
+                for part in self.models.stream(model, messages, structured=structured, max_tokens=budget, **options):
                     self.check(job)
                     if not part:
                         continue

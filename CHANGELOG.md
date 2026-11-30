@@ -1,7 +1,13 @@
 # Wijzigingen
 
-## Volgende versie
+## 0.7.8
 
+- Op een pc met minstens 16 GB werkgeheugen en 8 processorthreads gebruikt Jesse het slimmere Qwen3.5-9B (circa 5,7 GB). Wie al het 4B-model heeft, blijft daarmee chatten. Het 9B-model downloadt ondertussen op de achtergrond en Jesse gebruikt het vanaf de volgende start.
+- Bij vragen als ‘wie is MrBeast?’ of ‘wat is Minecraft?’ zoekt Jesse eerst gratis de feiten op Wikipedia op. Het antwoord vermeldt de bron. Zonder internet antwoordt hij zoals voorheen.
+- Bij moeilijke vragen, zoals uitleg, rekenwerk of code, denkt Jesse eerst na voordat hij antwoordt. Dat gebeurt met een Vulkan-grafische kaart of in de modus Hoge kwaliteit. Op alleen een processor zou dat minutenlang duren.
+- Jesse volgt het gesprek: na ‘wie is IShowSpeed?’ opent ‘open zijn kanaal’ het juiste YouTube-kanaal. Als Jesse zelf iets aanbiedt (‘Wil je dat ik zijn kanaal open?’), voert ‘ja’ dat ook uit.
+- ‘Zoek naar …’, ‘google …’ en ‘kan je … opzoeken?’ openen zoekresultaten. ‘Wat kan je allemaal?’ geeft een eerlijk overzicht. Jesse stelt geen functies meer voor die hij niet heeft en vertelt meteen een mop als je erom vraagt.
+- Een voorgesteld webadres gebruikt Jesse alleen als het bij je vraag past en de pagina de naam echt noemt. ‘Open mijn bank’ opent dus niet zomaar een willekeurige winkel.
 - ‘Open’ met een onbekende naam opent de echte bestemming in plaats van Google-zoekresultaten. ‘Open MrBeast’ opent zijn YouTube-kanaal. Jesse kent nu ruim zestig populaire sites, games en makers, zoals Netflix, TikTok, ChatGPT, Fortnite en IShowSpeed. Voor andere namen stelt het lokale taalmodel een adres voor. Jesse gebruikt dat adres pas als de site echt antwoordt en onthoudt het daarna. Lukt dat niet, dan opent hij direct de beste zoektreffer.
 - Jesse begrijpt gewone zinnen beter, zoals ‘ik wil mrbeast kijken’, ‘zet Netflix aan’, ‘laat me TikTok zien’, ‘zoek katten op YouTube’ en ‘ik heb zin in een potje Fortnite’. Het taalmodel mag alleen namen gebruiken die je zelf hebt genoemd.
 - Jesse heeft een vrolijkere persoonlijkheid en wisselt zijn antwoorden af. Vaste meldingen hebben meerdere varianten en dezelfde zin komt nooit twee keer achter elkaar. Chatantwoorden zijn iets creatiever.
