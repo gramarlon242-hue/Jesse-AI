@@ -42,7 +42,7 @@ def outcome(action, tool):
         return ("ask",)
     if kind == "recycle":
         return ("recycle", value.casefold())
-    if kind in ("help", "capture", "shutdown", "windows"):
+    if kind in ("help", "capture", "shutdown", "windows", "agent"):
         return (kind,)
     return (kind, label)
 
@@ -95,6 +95,10 @@ class Exam:
             exam.decided = ("tool", tool)
             raise RuntimeError("exam")
 
+        def agent(goal, decide, open_target, check, event):
+            exam.decided = ("action", ("agent", goal, None))
+            return "ok"
+
         original = Engine.infer
 
         def infer(engine, job, candidates, messages, *, structured=False, publish=True, think=False, max_tokens=None):
@@ -102,7 +106,7 @@ class Exam:
                 return "CHAT"  # the exam only checks decisions, not the wording of chat answers
             return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think, max_tokens=max_tokens)
 
-        for target, replacement in (("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
+        for target, replacement in (("jesse.engine.run_agent", agent), ("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
                                     ("jesse.engine.execute", execute), ("jesse.engine.Engine.infer", infer),
                                     ("jesse.engine.resolve", lambda store, name, ask=None: ("lookup", name, None)),
                                     ("jesse.computer.installed_shortcut", lambda *a, **k: None)):

@@ -11,12 +11,13 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .apps import open_app, web_address
 from .calculator import calculate
-from .computer import browser_destination, browser_reference, google_search, mail_command, parse_command, perform, youtube_search
+from .computer import browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
 from .resolve import RESOLVER, resolve
 from .web_targets import SITE_NAMES, name_key, site_action
 from .desktop_pointer import DesktopPointer, pointer_mode
+from .desktop_agent import interactive_request, run_agent
 from .documents import format_for
 from .providers import image_context
 from .tools import TOOLS, Stopped, execute
@@ -51,13 +52,17 @@ PERSONALITY = (
     "Claim geen uitgevoerde stap of bestand zonder toolresultaat en verzin geen feiten: zeg eerlijk als je iets niet weet."
 )
 DESKTOP_PLANNER = (
-    "Decide whether the user ASKS JESSE to open, play or show something on this PC right now. Output one JSON object.\n"
-    '{"action":"open","target":"..."} for a website, app, game, folder, creator or online service.\n'
-    '{"action":"youtube","target":"..."} to watch or play a video, song, artist or clip.\n'
-    '{"action":"search","target":"..."} only when the user explicitly asks to search or google.\n'
+    "Decide whether the user ASKS JESSE to open, play or show something on this PC right now. Output one JSON object with action, target and kind.\n"
+    '{"action":"open","target":"...","kind":"site"} for a website, app, game, folder, creator or online service.\n'
+    '{"action":"youtube","target":"...","kind":"video"} to watch or play a video, song, artist or clip.\n'
+    '{"action":"search","target":"...","kind":"site"} only when the user explicitly asks to search or google.\n'
+    '{"action":"click"|"type"|"scroll"|"keys","target":"exact user words","kind":"app"} for explicit UI interaction.\n'
     "{} for everything else: questions, opinions, stories about themselves or others, idioms, games or chats with "
     "Jesse himself, timers, alarms, volume, and anything that is not a website, app, game or video.\n"
-    "When in doubt, output {}. Copy the target words exactly from the user. Never invent a URL.\n"
+    "kind is one of person, site, app, video, music. Extract the actual name or topic: remove articles, "
+    "politeness and descriptions such as a video by, the newest clip by, something by, that one game. "
+    "The target must still consist of words actually present in the user request. "
+    "When in doubt, output {}. Never invent a URL.\n"
     "Examples:\n"
     '"kan je even mrbeast voor me opzoeken en openen" -> {"action":"open","target":"mrbeast"}\n'
     '"ik heb zin in een potje fortnite" -> {"action":"open","target":"fortnite"}\n'
@@ -167,8 +172,15 @@ def indirect_desktop_request(prompt):
     netflix?"), games with Jesse ("speel een spelletje met mij") and timers stay in the chat.
     """
     text = re.sub(r"^(?:(?:hey|hoi|yo|oké|ok)\s*,?\s*)?(?:jesse\s*[,:!]?\s*)?", "", prompt.strip(), flags=re.I)
+    if re.match(r"^ik (?:wil(?: graag)?|zou graag) (?:weten|leren|begrijpen|snappen)\b", text, re.I):
+        return False
+    if re.match(r"^ik heb zin in\b", text, re.I):
+        target = re.sub(r"^ik heb zin in\s+(?:een potje\s+)?", "", text, flags=re.I).rstrip(".!?")
+        destination = parse_command("open " + target)
+        if (not destination or destination[0] in ("lookup", "unknown_target")) and not re.search(r"\b(?:game|spel|video|muziek|filmpje)\b", target, re.I):
+            return False
     return bool(
-        len(text) <= 160 and re.search(rf"\b(?:{ACTION_WORDS})\b", text, re.I)
+        len(text) <= 1200 and re.search(rf"\b(?:{ACTION_WORDS})\b", text, re.I)
         and re.match(REQUEST_START, text, re.I)
         and not re.search(r"\b(?:niet|geen|uitleg|uitleggen|voorbeeld|alsof|betekent|verschil|timer|wekker|alarm|"
                           r"herinnering|volume|geluid|met (?:mij|me|jou|ons)|samen|tegen (?:mij|me)|hart|beentje|"
@@ -178,6 +190,8 @@ def indirect_desktop_request(prompt):
 
 
 def planned_desktop_action(prompt, raw):
+    if command_parts(prompt) is None:
+        return None
     try:
         fields = json.loads(raw)
     except ValueError:
@@ -187,15 +201,20 @@ def planned_desktop_action(prompt, raw):
     target = fields.get("target")
     if not isinstance(target, str) or not target.strip():
         return None
-    target = target.strip(' "“”.!?')
+    if fields.get("kind") not in (None, "person", "site", "app", "video", "music"):
+        return None
+    target = core_target(target.strip(' "“”.!?'))
     target = re.sub(r"^(?:(?:open|start|zet|speel|draai|toon|bezoek|ga naar|kijk|zoek)\s+)+", "", target, flags=re.I)
     # The model may only pick words the user really wrote; it never invents a destination.
-    spoken = name_key(prompt)
-    if not target or not all(name_key(word) in spoken for word in re.findall(r"\w+", target)):
+    spoken = set(re.findall(r"\w+", prompt.casefold()))
+    if not target or not all(word.casefold() in spoken for word in re.findall(r"\w+", target)):
         return None
+    if fields.get("action") in ("click", "type", "scroll", "keys") and interactive_request(prompt):
+        return "agent", prompt, None
     if fields.get("action") == "search" and re.search(r"\b(?:zoek|zoeken|opzoeken|google[n]?)\b", prompt, re.I):
         return google_search(target)
-    if fields.get("action") == "youtube":
+    if fields.get("action") in ("youtube", "play") or (
+            fields.get("action") == "open" and fields.get("kind") in ("person", "video", "music")):
         action = parse_command("open " + target)
         if action and action[0] == "website" and "youtube.com/@" in action[2]:
             return action
@@ -563,6 +582,8 @@ class Engine:
                         computer_action = google_search(previous[0]) if reference == "zoek" else ("website", *previous)
                 else:
                     computer_action = parse_command(prompt)
+                    if interactive_request(prompt, computer_action):
+                        computer_action = ("agent", prompt, None)
                     if not computer_action and (previous := recent_browser_destination(self.store, conversation)):
                         computer_action = mail_command(prompt, previous[1])
                 if ((not computer_action or computer_action[0] == "unknown_target") and
@@ -706,8 +727,10 @@ class Engine:
                             " bestanden naar de Prullenbak verplaatsen en de pc afsluiten. In de chat kan Jesse ook afbeeldingen,"
                             " documenten (PDF, Word, Excel, PowerPoint), voice-overs, korte video's en muziek maken, rekenen"
                             " en foto's bekijken. Stel alleen dingen voor die in deze lijst staan en verzin geen andere functies."
-                            " Alleen de ingebouwde acties voeren dat uit. Deze beurt is een tekstantwoord; zeg niet dat je iets"
-                            " geopend hebt. Wil de gebruiker iets openen, stel dan voor het te vragen met bijvoorbeeld ‘open …’."
+                            " Jesse kan zichtbare velden en knoppen bedienen, typen, scrollen, sneltoetsen gebruiken "
+                            "en taken met meerdere stappen uitvoeren. De gebruiker geeft daarvoor toestemming. "
+                            "Gebruik de beschikbare computeracties om gevraagde taken uit te voeren. "
+                            "Baseer uitspraken over uitgevoerde stappen op de werkelijke resultaten. "
                             " Als een opdracht onduidelijk is, vraag naar het ene ontbrekende detail, zoals de naam van het venster."
                             " Bij een vervolgvraag gebruik je de laatstgenoemde app of taak. Begin met het concrete antwoord."
                         )
@@ -795,7 +818,46 @@ class Engine:
             event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
         return result, artifact
 
+    def interactive_task(self, job, event):
+        def decide(instruction, payload, screenshot):
+            vision = screenshot is not None
+            setup = self.models.vision_setup if vision else self.models.managed
+            if setup:
+                setup.install()
+                last = None
+                while not setup.connection():
+                    self.check(job)
+                    status = setup.status()
+                    if status["state"] == "failed":
+                        raise RuntimeError(status["detail"])
+                    if status["detail"] != last:
+                        event("progress", {"text": status["detail"]})
+                        last = status["detail"]
+                    time.sleep(0.2)
+            candidates = self.models.candidates(job["mode"], vision=vision)
+            if not candidates:
+                raise RuntimeError("Er is nog geen lokaal model beschikbaar voor de volgende computerstap.")
+            request = {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
+            if screenshot:
+                request["images"] = [image_context(screenshot)]
+            return self.infer(job, candidates, [{"role": "system", "content": instruction}, request],
+                              structured=True, publish=False, max_tokens=512)
+
+        def open_target(target):
+            if not isinstance(target, str):
+                raise ValueError("De bestemming ontbreekt.")
+            action = planned_desktop_action(job["prompt"], json.dumps({"action": "open", "target": target}))
+            if not action or action[0] in ("choose_site", "unknown_target"):
+                raise ValueError("De bestemming is niet eenduidig in je opdracht genoemd.")
+            result, _ = self.desktop_step(job, action, event)
+            return result
+
+        with self.pointer.during("follow"):
+            return run_agent(job["prompt"], decide, open_target, lambda: self.check(job), event)
+
     def desktop_plan(self, job, action, event):
+        if action[0] == "agent":
+            return self.interactive_task(job, event), None
         if action[0] != "sequence":
             return self.desktop_step(job, action, event)
         results, artifact = [], None

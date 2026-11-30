@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.7.13
+
+- Jesse haalt namen en onderwerpen uit video-, muziek- en siteomschrijvingen. De planner geeft actie, doel en soort gestructureerd terug en controleert het doel tegen de gebruikersvraag.
+- Windows-bediening kan nu ook het actieve veld typen, scrollen, sneltoetsen gebruiken en vensters wisselen. Klikken beweegt de echte muis naar het waargenomen element.
+- Expliciete interactieve taken gebruiken maximaal 64 stappen met nieuwe venster- en elementwaarnemingen na iedere actie. Pauzeren en stoppen blijven actief. Onduidelijke, mislukte of vastgelopen stappen worden gemeld.
+- Definitieve acties en wachtwoordgebruik krijgen een korte bevestiging. Scherminhoud geldt als waarneming en mag de oorspronkelijke opdracht niet vervangen.
+- De begripsexamens zijn uitgebreid met spreektaal, Vlaams, typefouten, omschrijvingen, computerbediening en chatzinnen. Er zijn tests voor de stappenlus en een echte Windows-bedieningstest toegevoegd.
+
 ## 0.7.12
 
 - Ook tekst tussen enkele aanhalingstekens blijft berichtinhoud. Bij onafgemaakte aanhalingstekens vraagt Jesse om verduidelijking voordat een computeractie begint.
