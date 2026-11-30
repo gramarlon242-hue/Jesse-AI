@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -53,12 +53,13 @@ func (i Installer) Verify() error {
 }
 
 type Checker struct {
-	client    *http.Client
-	key       ed25519.PublicKey
-	root      string
-	installed string
-	dir       string
-	mu        sync.Mutex
+	client       *http.Client
+	key          ed25519.PublicKey
+	root         string
+	installed    string
+	dir          string
+	downloadSlot chan struct{}
+	staged       atomic.Pointer[Installer]
 }
 
 func New(installed, directory string) *Checker {
@@ -73,7 +74,7 @@ func New(installed, directory string) *Checker {
 				return http.ErrUseLastResponse
 			},
 		},
-		key: key, root: downloadRoot, installed: installed, dir: directory,
+		key: key, root: downloadRoot, installed: installed, dir: directory, downloadSlot: make(chan struct{}, 1),
 	}
 }
 
@@ -102,21 +103,39 @@ func (c *Checker) Watch(ctx context.Context, ready chan<- Installer, report func
 }
 
 func (c *Checker) Check(ctx context.Context) (*Installer, error) {
-	return c.check(ctx, "")
+	return c.check(ctx, "", nil)
 }
 
 // CheckFresh bypasses delivery caches when the user explicitly asks to restart.
 func (c *Checker) CheckFresh(ctx context.Context) (*Installer, error) {
-	return c.check(ctx, "?restart="+strconv.FormatInt(time.Now().UnixNano(), 10))
+	return c.check(ctx, "?restart="+strconv.FormatInt(time.Now().UnixNano(), 10), nil)
 }
 
-func (c *Checker) check(ctx context.Context, query string) (*Installer, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// ForRestart reuses a signed, downloaded release even when GitHub is offline.
+func (c *Checker) ForRestart(ctx context.Context, downloading func(string)) (*Installer, error) {
+	if staged := c.staged.Load(); staged != nil {
+		return staged, nil
+	}
+	installer, err := c.check(ctx, "?restart="+strconv.FormatInt(time.Now().UnixNano(), 10), downloading)
+	if err != nil && ctx.Err() == nil {
+		if staged := c.staged.Load(); staged != nil {
+			return staged, nil
+		}
+	}
+	return installer, err
+}
+
+func (c *Checker) check(ctx context.Context, query string, downloading func(string)) (*Installer, error) {
 	if !releaseVersion.MatchString(c.installed) {
 		return nil, errors.New("invalid installed version")
 	}
-	body, err := c.get(ctx, c.root+"windows-downloads/latest.json"+query)
+	manifestCtx := ctx
+	if downloading != nil {
+		var cancel context.CancelFunc
+		manifestCtx, cancel = context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+	}
+	body, err := c.get(manifestCtx, c.root+"windows-downloads/latest.json"+query)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +152,15 @@ func (c *Checker) check(ctx context.Context, query string) (*Installer, error) {
 	if !newer(info.Version, c.installed) {
 		return nil, nil
 	}
+	if downloading != nil {
+		downloading(info.Version)
+	}
+	select {
+	case c.downloadSlot <- struct{}{}:
+		defer func() { <-c.downloadSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	if err := os.MkdirAll(c.dir, 0700); err != nil {
 		return nil, err
 	}
@@ -140,12 +168,12 @@ func (c *Checker) check(ctx context.Context, query string) (*Installer, error) {
 		Path: filepath.Join(c.dir, "JesseAI-"+info.Version+"-Setup.exe"), Version: info.Version,
 		size: info.Size, digest: info.SHA256,
 	}
-	if installer.Verify() == nil {
-		return installer, nil
+	if installer.Verify() != nil {
+		if err := c.download(ctx, info, installer.Path); err != nil {
+			return nil, err
+		}
 	}
-	if err := c.download(ctx, info, installer.Path); err != nil {
-		return nil, err
-	}
+	c.staged.Store(installer)
 	return installer, nil
 }
 

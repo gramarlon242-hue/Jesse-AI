@@ -69,7 +69,13 @@ function setupWindowBar() {
   const maximize = bar.querySelector('[data-window-action="toggle-maximize"]');
   const restart = $("#restart-app");
   const restartLabel = restart.textContent;
+  const restartNow = $("#restart-now");
+  let offerLocal;
+  window.jesseRestartStatus = (text) => { restart.textContent = text; };
   window.jesseRestartError = (text) => {
+    clearTimeout(offerLocal);
+    restartNow.hidden = true;
+    restartNow.disabled = false;
     restart.disabled = false;
     restart.textContent = restartLabel;
     showError(new Error(text));
@@ -80,8 +86,18 @@ function setupWindowBar() {
     showError();
     restart.disabled = true;
     restart.textContent = "Updates controleren…";
+    offerLocal = setTimeout(() => { restartNow.hidden = false; }, 1200);
     try {
       await window.jesseWindowControl("restart");
+    } catch (error) {
+      window.jesseRestartError(error.message || "Jesse kon niet opnieuw starten.");
+    }
+  });
+  restartNow.addEventListener("click", async () => {
+    restartNow.disabled = true;
+    restart.textContent = "Opnieuw starten…";
+    try {
+      await window.jesseWindowControl("restart-local");
     } catch (error) {
       window.jesseRestartError(error.message || "Jesse kon niet opnieuw starten.");
     }
@@ -751,6 +767,7 @@ async function boot() {
     const saved = localStorage.getItem("jesse-conversation");
     if (session.conversations.some((item) => item.id === saved)) await switchChat(saved);
   }
+  window.jesseUIReady = true;
   if (state.setup) void trackSetup().catch(showError);
   else void refreshModels().catch(showError);
 }

@@ -76,7 +76,7 @@ func TestSignedUpdates(t *testing.T) {
 			defer server.Close()
 			checker := &Checker{
 				client: server.Client(), key: public, root: server.URL + "/",
-				installed: tc.installed, dir: t.TempDir(),
+				installed: tc.installed, dir: t.TempDir(), downloadSlot: make(chan struct{}, 1),
 			}
 			update, err := checker.CheckFresh(context.Background())
 			if !bypassedCache.Load() {
@@ -88,6 +88,10 @@ func TestSignedUpdates(t *testing.T) {
 			if update != nil {
 				if err := update.Verify(); err != nil {
 					t.Fatal(err)
+				}
+				ready, err := checker.ForRestart(context.Background(), func(string) { t.Error("already staged") })
+				if err != nil || ready != update {
+					t.Fatal("restart lost the verified installer", err)
 				}
 				if _, err := checker.Check(context.Background()); err != nil || downloads != 1 {
 					t.Fatalf("Installer cache was not reused: %d downloads, %v", downloads, err)
@@ -122,5 +126,46 @@ func TestPublishedUpdate(t *testing.T) {
 	update, err = New(version, dir).Check(ctx)
 	if err != nil || update != nil {
 		t.Fatalf("Current version should not offer an update: %v, %v", update, err)
+	}
+}
+
+func TestRestartCanLeaveAnOngoingDownload(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(release{Version: "1.2.3", Commit: strings.Repeat("a", 40), Size: 1, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("x")))})
+	downloadStarted := make(chan struct{})
+	releaseDownload := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/windows-downloads/latest.json" {
+			json.NewEncoder(w).Encode(signedRelease{base64.StdEncoding.EncodeToString(payload), base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))})
+			return
+		}
+		close(downloadStarted)
+		<-releaseDownload
+		w.Write([]byte("x"))
+	}))
+	defer server.Close()
+	defer close(releaseDownload)
+	checker := New("1.2.2", t.TempDir())
+	checker.client, checker.root, checker.key = server.Client(), server.URL+"/", pub
+	done := make(chan error, 1)
+	go func() { _, err := checker.Check(context.Background()); done <- err }()
+	<-downloadStarted
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if update, err := checker.ForRestart(ctx, func(string) { cancel() }); update != nil || err != context.Canceled {
+		t.Fatalf("skip while waiting for the download: %v, %v", update, err)
+	}
+	// The automatic check must still be able to finish and stage the same download.
+	releaseDownload <- struct{}{}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	server.Close()
+	update, err := checker.ForRestart(context.Background(), func(string) { t.Error("contacted offline server") })
+	if err != nil || update == nil || update.Verify() != nil {
+		t.Fatalf("offline restart lost staged update: %v %v", update, err)
 	}
 }

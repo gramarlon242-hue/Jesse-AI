@@ -38,7 +38,7 @@ body { height: 100dvh; margin: 0; display: grid; grid-template-columns: 218px mi
 .window-drag { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; touch-action: none; }
 .window-drag img { width: 22px; height: 22px; }
 .window-bar button { width: 45px; padding: 0; border: 0; background: transparent; font-size: 18px; }
-.window-bar #restart-app { width: auto; padding: 0 12px; font-size: 12px; color: var(--muted); }
+.window-bar #restart-app, .window-bar #restart-now { width: auto; padding: 0 12px; font-size: 12px; color: var(--muted); }
 .window-bar button:hover { background: var(--hover); }
 .window-bar [data-window-action="close"]:hover { background: #c42b1c; color: white; }
 body.custom-window { grid-template-rows: 35px minmax(0, 1fr); }

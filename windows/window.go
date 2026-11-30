@@ -105,7 +105,7 @@ func windowAction(hwnd uintptr, action string) (bool, error) {
 	return zoomed != 0, nil
 }
 
-func configureWindowChrome(view webview.WebView, origin string, restart func()) {
+func configureWindowChrome(view webview.WebView, origin string, restart func(bool), ready func()) {
 	hwnd := uintptr(view.Window())
 	var secret [16]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -116,8 +116,12 @@ func configureWindowChrome(view webview.WebView, origin string, restart func()) 
 		if supplied != key {
 			return false, errors.New("ongeldige vensteractie")
 		}
-		if action == "restart" {
-			restart()
+		if action == "ready" {
+			ready()
+			return false, nil
+		}
+		if action == "restart" || action == "restart-local" {
+			restart(action == "restart-local")
 			return false, nil
 		}
 		return windowAction(hwnd, action)
@@ -127,7 +131,6 @@ func configureWindowChrome(view webview.WebView, origin string, restart func()) 
 	address, _ := json.Marshal(origin)
 	view.Init(`(() => {
 		if (location.origin !== ` + string(address) + `) return;
-		const invoke = window.jesseNativeAction;
-		window.jesseWindowControl = action => invoke(action, "` + key + `");
+		window.jesseWindowControl = action => window.jesseNativeAction(action, "` + key + `");
 	})();`)
 }

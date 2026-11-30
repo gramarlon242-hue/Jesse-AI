@@ -133,7 +133,6 @@ func main() {
 	checker := updates.New(appVersion, filepath.Join(root, "updates"))
 	go checker.Watch(ctx, ready, func(err error) { log.Print("Updatecontrole: ", err) })
 	var restartRequested bool
-	var restartUpdate *updates.Installer
 	for {
 		view := webview.NewWithOptions(webview.WebViewOptions{
 			DataPath: filepath.Join(root, "webview"), AutoFocus: true,
@@ -145,9 +144,22 @@ func main() {
 		}
 		view.SetSize(680, 480, webview.HintMin)
 		windowCtx, closeWindow := context.WithCancel(ctx)
-		configureWindowChrome(view, url, restartAction(windowCtx, view, checker, func(update *updates.Installer) {
-			restartRequested, restartUpdate = true, update
-		}))
+		loaded := watchStartup(windowCtx, view, url)
+		configureWindowChrome(view, url, restartAction(windowCtx, view, checker, func(update *updates.Installer) error {
+			if update != nil {
+				if err := installUpdate(*update, true); err == nil {
+					restartRequested = true
+					return nil
+				} else {
+					log.Print("Update niet gestart, lokaal herstarten: ", err)
+				}
+			}
+			if err := launchDetached(executable, "--restart-after", strconv.Itoa(os.Getpid())); err != nil {
+				return err
+			}
+			restartRequested = true
+			return nil
+		}), loaded)
 		view.Navigate(url)
 		view.Run()
 		closeWindow()
@@ -159,16 +171,6 @@ func main() {
 	cancel()
 	stop()
 	if restartRequested {
-		var err error
-		if restartUpdate != nil {
-			err = installUpdate(*restartUpdate, true)
-		} else {
-			err = launchDetached(executable, "--restart-after", strconv.Itoa(os.Getpid()))
-		}
-		if err != nil {
-			log.Print("Herstarten: ", err)
-			message("Jesse AI kon niet opnieuw starten. " + err.Error())
-		}
 		return
 	}
 	select {
@@ -193,7 +195,6 @@ func installUpdate(update updates.Installer, reopen bool) error {
 
 func launchDetached(path string, args ...string) error {
 	cmd := exec.Command(path, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
