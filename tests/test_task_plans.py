@@ -85,7 +85,8 @@ class TaskPlans(unittest.TestCase):
             exam.ask('Hallo', 'mail-history')
             exam.app.store.write("INSERT INTO messages(conversation,role,text) VALUES('mail-history','user','Ik ben morgen om 14 uur beschikbaar.')")
             exam.app.models.candidates = lambda mode: [{'name': 'test'}]
-            with patch('jesse.engine.Engine.infer', return_value='Morgen ben ik om 14 uur beschikbaar.') as model:
+            draft = '{"onderwerp":"Afspraak","tekst":"Morgen ben ik om 14 uur beschikbaar."}'
+            with patch('jesse.engine.Engine.infer', return_value=draft) as model:
                 got = exam.ask('open Gmail en schrijf een mail over mijn beschikbaarheid', 'mail-history')
             self.assertEqual(got[0], 'open')
             fields = parse_qs(urlsplit(got[1]).query)

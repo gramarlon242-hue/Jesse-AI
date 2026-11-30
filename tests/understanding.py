@@ -97,10 +97,10 @@ class Exam:
 
         original = Engine.infer
 
-        def infer(engine, job, candidates, messages, *, structured=False, publish=True, think=False):
+        def infer(engine, job, candidates, messages, *, structured=False, publish=True, think=False, max_tokens=None):
             if not structured:
                 return "CHAT"  # the exam only checks decisions, not the wording of chat answers
-            return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think)
+            return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think, max_tokens=max_tokens)
 
         for target, replacement in (("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
                                     ("jesse.engine.execute", execute), ("jesse.engine.Engine.infer", infer),

@@ -880,13 +880,29 @@ class Engine:
                     history = self.store.query(
                         "SELECT role,text AS content FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 14",
                         job["conversation"])
-                    body = self.infer(job, candidates, [
-                        {"role": "system", "content": PERSONALITY +
-                         " Schrijf uitsluitend de gevraagde e-mailtekst. Gebruik de gesprekcontext. "
-                         "Verzin geen persoonlijke gegevens en claim geen verzending."},
+                    draft = self.infer(job, candidates, [
+                        {"role": "system", "content": (
+                            'Je schrijft een e-mail namens de gebruiker. Geef een JSON-object met "onderwerp" '
+                            'en "tekst", allebei strings in de taal van de gebruiker. '
+                            '"tekst" bevat alleen de afgewerkte e-mail, zonder onderwerpregel of Markdown. '
+                            "Gebruik de gesprekcontext voor de inhoud. Verzin geen eerdere e-mails, afspraken, "
+                            "namen of andere persoonlijke gegevens. Gebruik geen placeholders tussen haakjes. "
+                            "Als de naam van de ontvanger ontbreekt, begin met Hallo. "
+                            "Laat de afzendernaam weg als die niet gegeven is. "
+                            "Stem de toon af op de ontvanger. Houd een eenvoudige afspraakmail kort en duidelijk.")},
                         *reversed(history), {"role": "user", "content": label},
-                    ], publish=False)
+                    ], structured=True, publish=False, max_tokens=512)
+                    try:
+                        draft = json.loads(draft)
+                        body = draft.get("tekst")
+                    except (ValueError, AttributeError) as exc:
+                        raise RuntimeError("Het e-mailconcept kon niet worden samengesteld. Probeer je tekst iets concreter te beschrijven.") from exc
+                    if not isinstance(body, str) or not body.strip():
+                        raise RuntimeError("Het lokale model gaf geen e-mailtekst terug.")
+                    body = re.sub(r"\n\s*\[(?:(?:jouw|je|uw)\s+)?naam(?: afzender)?\]\s*$", "", body, flags=re.I).strip()
                     fields["body"] = [body[:12000]]
+                    if "su" not in fields and isinstance(draft.get("onderwerp"), str) and draft["onderwerp"].strip():
+                        fields["su"] = [draft["onderwerp"][:200]]
                     value = "https://mail.google.com/mail/u/0/?" + urlencode(fields, doseq=True)
                     computer_action = (kind, label, value)
         if kind == "app_web":
@@ -960,7 +976,7 @@ class Engine:
         except RuntimeError:
             return None
 
-    def infer(self, job, candidates, messages, *, structured=False, publish=True, think=False):
+    def infer(self, job, candidates, messages, *, structured=False, publish=True, think=False, max_tokens=None):
         task = job["id"]
         for model in candidates:
             self.check(job)
@@ -970,8 +986,8 @@ class Engine:
             last_emit = 0.0
             emitted = False
             try:
-                budget = 128 if structured else None
-                if self.models.managed and publish and not structured:
+                budget = max_tokens if max_tokens is not None else (128 if structured else None)
+                if max_tokens is None and self.models.managed and publish and not structured:
                     budget = {"fast": 384, "auto": 768, "balanced": 1024, "quality": 1536}[job["mode"]]
                     if model.get("vision"):
                         budget = 256
