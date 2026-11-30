@@ -254,3 +254,31 @@ EITHER = [
 ]
 
 CASES = EITHER + OPEN + LOOKUP + YOUTUBE + GOOGLE + PC + TYPOS + TOOLS + [(sentence, "chat") for sentence in CHAT]
+
+# Ordered requests and instructions that must remain in the chat.
+COMPOUND = [
+    ('open Gmail en maak een email aan Test@example.com met onderwerp "Afspraak" met tekst "Hallo en open morgen de deur"',
+     ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1&to=Test%40example.com&su=Afspraak&body=Hallo+en+open+morgen+de+deur")),
+    ('open Gmail en maak een document met tekst: Hallo en maak een document met tekst: Tot ziens', ("tool", "documents")),
+    ('open Gmail en schrijf een mail met tekst "Ik kom niet"',
+     ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1&body=Ik+kom+niet")),
+    ("open Gmail en schrijf geen mail", ("open", "https://mail.google.com/")),
+    ("open YouTube en zoek minecraft en open Gmail",
+     ("steps", (("open", YT), ("youtube", "minecraft"), ("open", "https://mail.google.com/")))),
+    ('open Gmail en maak een mail met tekst "Schrijf aan fake@example.com en open Drive"',
+     ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1&body=Schrijf+aan+fake%40example.com+en+open+Drive")),
+    ("open gmail en maak een email", ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1")),
+    ("open Gmail en schrijf een e-mail", ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1")),
+    ("kan je Gmail openen en maak een nieuw bericht", ("open", "https://mail.google.com/mail/u/0/?view=cm&fs=1")),
+    ("open Gmail en open Drive", ("steps", (("open", "https://mail.google.com/"), ("open", "https://drive.google.com/")))),
+    ("open kladblok; open downloads", ("steps", (("program", "Kladblok"), ("folder", "Downloads")))),
+    ("open Gmail en open YouTube niet", ("open", "https://mail.google.com/")),
+    ("open Gmail en leg uit hoe ik een mail maak", ("open", "https://mail.google.com/")),
+    ("open Gmail en verwijder alle mails en open YouTube", ("open", "https://mail.google.com/")),
+    ("open Gmail en maak een afspraak en open YouTube", ("open", "https://mail.google.com/")),
+    ("hoe open ik Gmail en maak ik een e-mail?", "chat"),
+    ("ik open Gmail en maak een email", "chat"),
+    ("open Gmail niet en maak geen e-mail", "chat"),
+    ('leg uit wat "open Gmail en open Drive" betekent', "chat"),
+]
+CASES += COMPOUND

@@ -28,7 +28,7 @@ def outcome(action, tool):
     if not action:
         return "chat"
     kind, label, value = action
-    if kind == "website":
+    if kind in ("website", "compose"):
         return ("open", value)
     if kind in ("lookup", "lucky"):
         return ("lookup", label.casefold())
@@ -84,10 +84,12 @@ class Exam:
 
         def perform(action, target, *, check=lambda: None):
             exam.decided = ("action", action)
+            exam.actions.append(outcome(action, None))
             return "ok", None
 
         def open_app(store, value, pointer=None):
             exam.decided = ("action", ("app", value, value))
+            exam.actions.append(("app", value))
 
         def execute(tool, *args, **kwargs):
             exam.decided = ("tool", tool)
@@ -95,10 +97,10 @@ class Exam:
 
         original = Engine.infer
 
-        def infer(engine, job, candidates, messages, *, structured=False, publish=True, think=False):
+        def infer(engine, job, candidates, messages, *, structured=False, publish=True, think=False, max_tokens=None):
             if not structured:
                 return "CHAT"  # the exam only checks decisions, not the wording of chat answers
-            return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think)
+            return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think, max_tokens=max_tokens)
 
         for target, replacement in (("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
                                     ("jesse.engine.execute", execute), ("jesse.engine.Engine.infer", infer),
@@ -108,6 +110,7 @@ class Exam:
 
     def ask(self, prompt, conversation=None):
         self.decided = None
+        self.actions = []
         conversation = conversation or ("x" * 31 + str(time.monotonic_ns() % 10))
         task = self.app.engine.submit(conversation, prompt, None, "auto", None)
         deadline = time.monotonic() + 600
@@ -116,6 +119,8 @@ class Exam:
             if row["state"] in ("done", "failed", "stopped"):
                 break
             time.sleep(0.01)
+        if len(self.actions) > 1:
+            return ("steps", tuple(self.actions))
         kind, value = self.decided or (None, None)
         return outcome(value if kind == "action" else None, value if kind == "tool" else None)
 

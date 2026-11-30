@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.7.11
+
+- Samengestelde computeropdrachten worden in volgorde uitgevoerd. Volledige vervolginstructies worden niet meer als één websitenaam opgezocht. Bij een onduidelijke stap vraagt Jesse door voordat hij verdergaat.
+- ‘Open Gmail en maak een e-mail’ opent direct een nieuw bericht in Google Chrome. Expliciet opgegeven ontvangers en berichttekst kunnen vooraf worden ingevuld. Vervolgvragen gebruiken de bevestigde browserbestemming uit hetzelfde gesprek.
+
 ## 0.7.10
 
 - Bij het openen blijft een laadmelding zichtbaar totdat de chat klaar is. Mislukt het laden, dan probeert Jesse het automatisch opnieuw. Een blijvende fout geeft een werkende herstelknop.
