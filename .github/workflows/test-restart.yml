@@ -6,6 +6,7 @@ on:
       - 'jesse/web/index.html'
       - 'windows/main.go'
       - 'windows/restart.go'
+      - 'windows/startup.go'
       - 'windows/window.go'
       - 'windows/internal/updates/**'
       - 'windows/test_restart_desktop.py'

@@ -767,6 +767,7 @@ async function boot() {
     const saved = localStorage.getItem("jesse-conversation");
     if (session.conversations.some((item) => item.id === saved)) await switchChat(saved);
   }
+  window.jesseUIReady = true;
   if (state.setup) void trackSetup().catch(showError);
   else void refreshModels().catch(showError);
 }

@@ -144,6 +144,7 @@ func main() {
 		}
 		view.SetSize(680, 480, webview.HintMin)
 		windowCtx, closeWindow := context.WithCancel(ctx)
+		loaded := watchStartup(windowCtx, view, url)
 		configureWindowChrome(view, url, restartAction(windowCtx, view, checker, func(update *updates.Installer) error {
 			if update != nil {
 				if err := installUpdate(*update, true); err == nil {
@@ -158,7 +159,7 @@ func main() {
 			}
 			restartRequested = true
 			return nil
-		}))
+		}), loaded)
 		view.Navigate(url)
 		view.Run()
 		closeWindow()

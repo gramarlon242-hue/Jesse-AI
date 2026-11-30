@@ -63,6 +63,18 @@ def test_restart():
         archive = build.verified_download(folder / "python.zip", url, build.PYTHON_SHA256, None)
         build.prepare_python(archive, folder / "runtime")
         shutil.copytree(build.HERE.parent / "jesse", folder / "jesse")
+        # Simulate the reported blank startup with a failed first navigation.
+        # Only the temporary fixture is modified, the release uses the original server.
+        server = folder / "jesse" / "__main__.py"
+        source = server.read_text(encoding="utf-8")
+        target = '        if self.command == "GET" and path in {"/",'
+        assert source.count(target) == 1
+        source = source.replace(target, '''        if path == "/" and not (self.server.data / "first-navigation-failed").exists():
+            (self.server.data / "first-navigation-failed").touch()
+            self.send(503, b"", "text/html")
+            return
+''' + target)
+        server.write_text(source, encoding="utf-8")
         exe = folder / "JesseAI.exe"
         subprocess.run(["go", "build", "-ldflags", "-H=windowsgui -X main.appVersion=" + build.RELEASE, "-o", str(exe), "."],
                        cwd=build.HERE, check=True)
@@ -77,11 +89,14 @@ def test_restart():
             pid, window = wait_window()
             prompt = window.child_window(title="Jouw opdracht", control_type="Edit")
             prompt.wait("visible", timeout=50)
+            window.child_window(title="Jesse wordt geopend…", control_type="Text").wait_not("visible", timeout=15)
+            log = Path(env["LOCALAPPDATA"]) / "JesseAI" / "desktop.log"
+            assert "navigatie opnieuw proberen" in log.read_text(encoding="utf-8")
             prompt.set_edit_text("Hoeveel is 12 x 34?")
             window.child_window(title_re=r"^Verstuur.*", control_type="Button").invoke()
             answer = dict(title_re=r".*408.*", control_type="Text")
             window.child_window(**answer).wait("visible", timeout=20)
-            for skip in (False, True):
+            for skip in (False, True, True, False, True):
                 window.child_window(title_re=r".*Opnieuw starten$", control_type="Button").invoke()
                 if skip:
                     button = window.child_window(title="Zonder update herstarten", control_type="Button")
@@ -90,6 +105,7 @@ def test_restart():
                 previous = pid
                 pid, window = wait_window(previous)
                 window.child_window(**answer).wait("visible", timeout=40)
+                window.child_window(title="Jesse wordt geopend…", control_type="Text").wait_not("visible", timeout=15)
                 print(f"Restart {previous} -> {pid}, skip={skip}, conversation recovered", flush=True)
             window.child_window(title="Sluiten", control_type="Button").invoke()
         except Exception:

@@ -2,6 +2,8 @@
 
 ## 0.7.10
 
+- Bij het openen blijft een laadmelding zichtbaar totdat de chat klaar is. Mislukt het laden, dan probeert Jesse het automatisch opnieuw. Een blijvende fout geeft een werkende herstelknop.
+
 - **Opnieuw starten** opent Jesse ook als GitHub offline is. Een al gedownloade en gecontroleerde update kan direct worden geïnstalleerd.
 - Tijdens het wachten kun je **Zonder update herstarten** kiezen. Als Windows de herstart niet kan voorbereiden, blijft het huidige venster open.
 
