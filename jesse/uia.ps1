@@ -66,7 +66,7 @@ function Move-JessePointer($window, $target) {
     $null = [JessePointer]::FocusWindow($window)
     Start-Sleep -Milliseconds 120
     if ([JessePointer]::GetForegroundWindow() -ne $window) { throw 'Het doelvenster is niet actief.' }
-    $point = [Windows.Point]::new()
+    $point = [Windows.Point]::new(0, 0)
     if (!$target.TryGetClickablePoint([ref]$point)) {
         throw 'Maak het gekozen element volledig zichtbaar en probeer opnieuw.'
     }
@@ -88,7 +88,7 @@ function Move-JessePointer($window, $target) {
         Start-Sleep -Milliseconds 25
     }
     $current = [Windows.Forms.Cursor]::Position
-    $confirmedPoint = [Windows.Point]::new()
+    $confirmedPoint = [Windows.Point]::new(0, 0)
     if ([Math]::Abs($current.X - $x) -gt 3 -or [Math]::Abs($current.Y - $y) -gt 3 -or
         !$target.TryGetClickablePoint([ref]$confirmedPoint) -or
         [Math]::Abs($confirmedPoint.X - $x) -gt 3 -or [Math]::Abs($confirmedPoint.Y - $y) -gt 3) {
@@ -162,7 +162,7 @@ try {
             $pressed = @()
             try {
                 foreach ($name in $inputData.keys) {
-                    $mapped = if ($names.ContainsKey($name)) { $names[$name] } else { $name }
+                    $mapped = if ($names.ContainsKey($name)) { $names[$name] } elseif ($name -match '^\d$') { 'D' + $name } else { $name }
                     $key = [byte][Windows.Forms.Keys]::$mapped
                     [JessePointer]::keybd_event($key, 0, 0, [UIntPtr]::Zero)
                     $pressed += $key

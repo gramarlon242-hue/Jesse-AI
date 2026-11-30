@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .apps import open_app, web_address
 from .calculator import calculate
-from .computer import browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
+from .computer import PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
 from .resolve import RESOLVER, resolve
@@ -206,6 +206,13 @@ def planned_desktop_action(prompt, raw):
     target = core_target(target.strip(' "“”.!?'))
     target = re.sub(r"^(?:(?:open|start|zet|speel|draai|toon|bezoek|ga naar|kijk|zoek)\s+)+", "", target, flags=re.I)
     # The model may only pick words the user really wrote; it never invents a destination.
+    for aliases in (PROGRAMS, FOLDERS):
+        identity = aliases.get(target.casefold())
+        if identity:
+            source_alias = next((name for name, value in aliases.items() if value == identity and
+                                 re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", prompt, re.I)), None)
+            if source_alias:
+                target = source_alias
     spoken = set(re.findall(r"\w+", prompt.casefold()))
     if not target or not all(word.casefold() in spoken for word in re.findall(r"\w+", target)):
         return None

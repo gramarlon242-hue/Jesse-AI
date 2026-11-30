@@ -17,9 +17,10 @@ def screen(title='Naamloos - Kladblok', value='', label='Editor', password=False
 
 
 class DesktopLoop(TestCase):
-    def run_steps(self, steps, snapshots=None, goal='typ een lijst in Kladblok', **options):
-        decide = Mock(side_effect=[json.dumps(step) for step in steps])
+    def run_steps(self, steps, snapshots=None, goal='voer de gevraagde computerstappen uit', **options):
+        decide = Mock(side_effect=[json.dumps({'plan': ['Voer de gevraagde stappen uit', 'Controleer het resultaat']})] + [json.dumps(step) for step in steps])
         frames = snapshots or [screen()] * len(steps)
+        frames = [frames[0], *frames]
         with patch('jesse.desktop_agent.observe', side_effect=frames), \
              patch('jesse.desktop_agent.automate', return_value={'done': True}) as native:
             result = run_agent(goal, decide, Mock(return_value='Geopend'), options.pop('check', lambda: None),
@@ -39,7 +40,7 @@ class DesktopLoop(TestCase):
             result, native, decide = self.run_steps(steps, frames)
         self.assertIn('opgeslagen', result)
         self.assertEqual(native.call_count, 4)
-        self.assertEqual(decide.call_count, 6)
+        self.assertEqual(decide.call_count, 7)
         confirm.assert_not_called()
         self.assertTrue(all(call.args[0]['cursor'] for call in native.call_args_list))
 
@@ -68,7 +69,7 @@ class DesktopLoop(TestCase):
                                                      {'action': 'keys', 'keys': ['ENTER']}],
                                                     [screen(label='Versturen')] * 2)
         native.assert_not_called()
-        self.assertEqual(decide.call_count, 1)
+        self.assertEqual(decide.call_count, 2)
         self.assertEqual(confirm.call_count, 1)
         self.assertIn('geannuleerd', result)
 
@@ -111,6 +112,20 @@ class DesktopValidation(TestCase):
         self.assertEqual(confirmation_reason({}, {'action': 'type'}, observed), 'een wachtwoord gebruiken')
         self.assertIsNone(confirmation_reason({}, {'action': 'keys', 'keys': ['CTRL', 'T']}, screen()))
 
+    def test_literal_typing_does_not_allow_a_send_shortcut_or_other_button(self):
+        for proposal in ({'action':'keys','keys':['ENTER']}, {'action':'keys','keys':['CTRL','A']},
+                         {'action':'type','text':'Een andere tekst'}):
+            with self.subTest(proposal=proposal), self.assertRaises(ValueError):
+                validated_action(proposal, screen(), 'typ "Hallo"')
+        frame = screen(label='Versturen')
+        frame['controls'][0]['write'] = False
+        with self.assertRaises(ValueError):
+            validated_action({'action':'click','element':'1,2'}, frame, 'typ "Hallo"')
+        self.assertEqual(validated_action({'action':'type','text':'Hallo'}, screen(), 'typ "Hallo"')['text'], 'Hallo')
+        self.assertEqual(validated_action({'action':'keys','keys':['CTRL','T']}, screen(), 'druk op Ctrl+T')['keys'], ['CTRL','T'])
+        with self.assertRaises(ValueError):
+            validated_action({'action':'keys','keys':['CTRL','W']}, screen(), 'druk op Ctrl+T')
+
     def test_native_input_validation_rejects_bad_keys_scrolls_and_flags(self):
         for action in ({'action': 'keys', 'window': 1, 'keys': ['ENTER', 'CTRL']},
                        {'action': 'keys', 'window': 1, 'keys': ['{evil}']},
@@ -139,6 +154,9 @@ class DesktopValidation(TestCase):
         self.assertIsNone(planned_desktop_action(prompt, '{"action":"open","target":"Netflix","kind":"site"}'))
         self.assertIsNone(planned_desktop_action('open driven', '{"action":"open","target":"drive"}'))
         self.assertEqual(core_target('het nieuwste filmpje van MrBeast'), 'MrBeast')
+        self.assertEqual(planned_desktop_action('open kladblok en schrijf een lijst',
+                                              '{"action":"open","target":"Notepad","kind":"app"}')[0], 'program')
+        self.assertIsNone(planned_desktop_action('open paint', '{"action":"open","target":"Notepad","kind":"app"}'))
 
 
 class EngineDesktopEntry(TestCase):
@@ -149,10 +167,10 @@ class EngineDesktopEntry(TestCase):
         with TemporaryDirectory() as folder, App(0, Path(folder), None) as app:
             app.engine.computer = True
             app.models.candidates = lambda mode, vision=False: [{'name': 'mock', 'source': 'Jesse lokaal', 'vision': False}]
-            replies = [json.dumps({'action': 'type', 'text': 'Hallo', 'plan': ['Typ Hallo', 'Controleer het veld']}),
+            replies = [json.dumps({'plan':['Typ de tekst', 'Controleer het veld']}), json.dumps({'action': 'type', 'text': 'Hallo', 'plan': ['Typ Hallo', 'Controleer het veld']}),
                        json.dumps({'action': 'done', 'summary': 'Hallo staat in het veld.', 'evidence': 'Hallo'})]
             with patch('jesse.engine.Engine.infer', side_effect=replies), \
-                 patch('jesse.desktop_agent.observe', side_effect=[screen(), screen(value='Hallo')]), \
+                 patch('jesse.desktop_agent.observe', side_effect=[screen(), screen(), screen(value='Hallo')]), \
                  patch('jesse.desktop_agent.automate', return_value={'done': True}) as native:
                 task = app.engine.submit('desktop-entry', 'typ "Hallo"', None, 'auto', None)
                 deadline = time.monotonic() + 5
@@ -180,7 +198,10 @@ class EngineDesktopEntry(TestCase):
                 calls = []
                 def infer(*args, **kwargs):
                     if not calls:
-                        calls.append(True)
+                        calls.append('plan')
+                        return json.dumps({'plan':['Typ de tekst','Controleer het veld']})
+                    if len(calls) == 1:
+                        calls.append('action')
                         deciding.set()
                         release.wait(5)
                         return json.dumps({'action': 'type', 'text': 'Hallo'})

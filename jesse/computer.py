@@ -434,7 +434,7 @@ COMMAND_BOUNDARY = re.compile(
     rf'(?:\s+(?:en(?:\s+dan)?|en\s+daarna|daarna|vervolgens)\s+|[;\n]+\s*)(?=(?:{NEXT_COMMAND})\b)', re.I)
 
 
-def command_parts(prompt):
+def quoted_spans(prompt):
     # Record quoted spans before considering any separators. An unfinished quote
     # makes the whole request ambiguous, including instructions before that quote.
     closing, opened = None, 0
@@ -451,7 +451,23 @@ def command_parts(prompt):
                 closing = None
         elif character in pairs:
             closing, opened = pairs[character], index
-    if closing:
+    return None if closing else quoted
+
+
+def unquoted_text(prompt):
+    spans = quoted_spans(prompt)
+    if spans is None:
+        return None
+    result, start = [], 0
+    for left, right in spans:
+        result.append(prompt[start:left])
+        start = right
+    return " ".join([*result, prompt[start:]])
+
+
+def command_parts(prompt):
+    quoted = quoted_spans(prompt)
+    if quoted is None:
         return None
     start, parts = 0, []
     for match in COMMAND_BOUNDARY.finditer(prompt):
