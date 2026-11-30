@@ -227,6 +227,8 @@ try {
     }
     $condition = [Windows.Automation.Condition]::TrueCondition
     $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
+    # Apps such as WPF report scrolled-away controls as on screen; only what overlaps the window is visible.
+    $windowBox = $window.Current.BoundingRectangle
     $actions = @()
     $index = 0
     foreach ($element in $elements) {
@@ -234,6 +236,8 @@ try {
         if ($index -gt 2000 -or $actions.Count -ge 250) { break }
         try { $info = $element.Current } catch { continue }
         if (!$info.IsEnabled -or $info.IsOffscreen) { continue }
+        $box = $info.BoundingRectangle
+        if (!$info.HasKeyboardFocus -and ($box.IsEmpty -or (!$windowBox.IsEmpty -and !$windowBox.IntersectsWith($box)))) { continue }
         $invoke = $null
         $value = $null
         $canClick = $element.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)
