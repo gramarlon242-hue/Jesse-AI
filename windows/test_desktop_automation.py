@@ -43,6 +43,38 @@ $f.Add_Shown({ $edit.Focus() })
 '''
 
 
+DUMP = r'''
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:JESSE_DUMP_WINDOW)
+foreach ($view in @('Raw', 'Control')) {
+  "== $view view"
+  $walker = if ($view -eq 'Raw') { [Windows.Automation.TreeWalker]::RawViewWalker } else { [Windows.Automation.TreeWalker]::ControlViewWalker }
+  $stack = New-Object System.Collections.Stack
+  $stack.Push(@($window, 0))
+  $count = 0
+  while ($stack.Count -gt 0 -and $count -lt 80) {
+    $pair = $stack.Pop(); $node = $pair[0]; $depth = $pair[1]; $count += 1
+    $i = $node.Current
+    $patterns = ($node.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers.Pattern','' }) -join ','
+    ('  ' * $depth) + "$($i.ControlType.ProgrammaticName) name='$($i.Name)' class='$($i.ClassName)' aid='$($i.AutomationId)' fw='$($i.FrameworkId)' offscreen=$($i.IsOffscreen) enabled=$($i.IsEnabled) focusable=$($i.IsKeyboardFocusable) focus=$($i.HasKeyboardFocus) [$patterns]"
+    $children = @(); $child = $walker.GetFirstChild($node)
+    while ($null -ne $child) { $children += $child; $child = $walker.GetNextSibling($child) }
+    [Array]::Reverse($children)
+    foreach ($c in $children) { $stack.Push(@($c, ($depth + 1))) }
+  }
+}
+'''
+
+
+def dump(hwnd):
+    """Print what Windows UI Automation really exposes, to diagnose a failing check on a runner."""
+    import os
+    result = subprocess.run(['powershell.exe', '-NoLogo', '-NoProfile', '-Command', DUMP], capture_output=True,
+                            text=True, env={**os.environ, 'JESSE_DUMP_WINDOW': str(hwnd)}, timeout=60)
+    print(result.stdout[-12000:], result.stderr[-2000:], flush=True)
+
+
 def run():
     with TemporaryDirectory() as temporary:
         folder = Path(temporary)
@@ -69,6 +101,8 @@ def run():
             act('focus')
             controls = inspect()
             editors = [row for row in controls if row.get('write')]
+            if len(editors) != 1:
+                dump(hwnd)
             assert len(editors) == 1, controls
             editor = editors[0]
             act('write', element=editor['id'], label=editor['label'], text='Start')

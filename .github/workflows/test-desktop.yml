@@ -1,5 +1,16 @@
 name: Windows-pc-bediening testen
 on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**', 'codex/**']
+    paths:
+      - 'jesse/computer.py'
+      - 'jesse/desktop_agent.py'
+      - 'jesse/engine.py'
+      - 'jesse/uia.ps1'
+      - 'tests/test_desktop_agent.py'
+      - 'windows/test_desktop_automation.py'
+      - '.github/workflows/test-desktop.yml'
   pull_request:
     paths:
       - 'jesse/computer.py'
