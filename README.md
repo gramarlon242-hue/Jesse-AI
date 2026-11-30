@@ -4,7 +4,7 @@ Jesse AI is een persoonlijke, lokale AI-werkruimte voor Windows. Deze eerste ver
 
 ## Installatie op Windows
 
-1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/3e3371384e9081a479def82cb6391792e625cbfa/v0.7.4/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
+1. Download [JesseAI-Setup-x64.exe](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/c649516c1a671526ae66b1fd86f304a989633a28/v0.7.5/JesseAI-Setup-x64.exe) voor 64-bits Windows 10 of 11.
 2. Open het installatiebestand. Het installeert Jesse en zet snelkoppelingen in het Startmenu en op het bureaublad.
 3. Open **Jesse AI**. Bij de eerste start downloadt Jesse automatisch zijn eigen Qwen-taalmodel. Je ziet de voortgang boven de chat. Zodra het model klaar is, kun je chatten.
 
@@ -12,13 +12,15 @@ Linksonder zie je welke versie draait. Klik vanaf 0.7.0 bovenaan op **Opnieuw st
 
 De desktopinstaller bevat Python en een lokale llama.cpp-engine. Hij installeert de Microsoft WebView2 Runtime als die ontbreekt. Jesse kiest automatisch Qwen3.5-4B (circa 2,74 GB), 2B (circa 1,28 GB) of 0.8B (circa 563 MB) op basis van het geheugen en de vrije opslag. Bij een mislukte download kan Jesse een geschikt, eerder gedownload model gebruiken. Na de eerste download werkt chat lokaal zonder internet, account of abonnement. [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)
 
-De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/3e3371384e9081a479def82cb6391792e625cbfa/v0.7.4/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
+De Windows-installer is onondertekend. De installer heeft een apart [SHA-256-bestand](https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/c649516c1a671526ae66b1fd86f304a989633a28/v0.7.5/JesseAI-Setup-x64.exe.sha256). Jesse AI verschijnt onder **Geïnstalleerde apps**. Bij verwijderen blijven gesprekken en bestanden in `%LOCALAPPDATA%\JesseAI\data` behouden.
 
 Vanaf **0.3.0** controleert Jesse bij het openen en daarna elke vijftien minuten op een nieuwe Windows-versie. De app installeert een gecontroleerde update na het sluiten van het venster. Je gesprekken, instellingen en lokale modellen blijven daarbij bewaard. Voor een versie vóór 0.3.0 moet je deze installer één keer uitvoeren.
 
 Wie de broncode rechtstreeks wil draaien kan `Installeren.cmd` blijven gebruiken. Meldt Jesse dat de gegevensmap in gebruik is, sluit dan de andere Jesse-sessie. De oudere ZIP-versie kan actief blijven nadat je het venster sluit. Herstart in dat geval Windows en open Jesse via het Startmenu.
 
 ### Je Windows-pc bedienen vanuit Chat
+
+Bij het openen van een programma of website laat Jesse op de Windows-desktop een mintgroene aanwijzer met de naam Jesse zien. Bij een klik of het invullen van een veld volgt deze de Windows-aanwijzer wanneer de cursorbediening actief is. De markering verdwijnt kort na de actie. Je kunt de weergave wijzigen onder **Werkruimte → Computer → Jesse-cursor buiten de app tonen**.
 
 ‘Open Roblox op Google’ opent Roblox in Chrome. ‘Zoek katten op Google’ opent zoekresultaten. Voor een geïnstalleerd programma kun je de exacte naam uit het Startmenu gebruiken. Met ‘toon open vensters’ vind je de venstertitel voor een opdracht als ‘klik op "Volgende" in Installatie’.
 

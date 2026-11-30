@@ -27,6 +27,7 @@ from .apps import app_catalog, open_app, save_address
 from .chrome import open_chrome
 from .computer import automate
 from . import __version__
+from .desktop_pointer import DesktopPointer
 from .desktop_setup import DesktopSetup
 from .documents import FORMATS
 from .engine import Engine, attachment_image
@@ -79,7 +80,8 @@ class App(ThreadingHTTPServer):
         self.plugins = data / "plugins"
         self.plugins.mkdir(exist_ok=True)
         self.launcher = os.environ.get("JESSE_DESKTOP_EXECUTABLE") if self.desktop else None
-        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources)
+        self.pointer = DesktopPointer(self.launcher, not self.setting("hide_desktop_pointer"))
+        self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.pointer)
         self.workspace = Workspace(self.store, self.engine, data)
 
     def setting(self, key):
@@ -87,6 +89,8 @@ class App(ThreadingHTTPServer):
 
     def server_close(self):
         try:
+            if getattr(self, "pointer", None):
+                self.pointer.close()
             if getattr(self, "workspace", None):
                 self.workspace.close()
             if getattr(self, "desktop", False):
@@ -181,6 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tools": TOOLS,
                 "desktop_setup": self.server.setup.status() if self.server.setup else None,
                 "desktop": self.server.desktop,
+                "desktop_pointer": self.server.pointer.enabled,
                 "plugins": bool(self.server.launcher),
                 "projects": store.query("SELECT * FROM projects ORDER BY name"),
             }
@@ -313,7 +318,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, read_page(clean(body.get("url"), 2048)))
             return
         elif path == "/api/browser-open" and self.server.desktop:
-            open_chrome(website(clean(body.get("url"), 2048)))
+            with self.server.pointer.during("chrome"):
+                open_chrome(website(clean(body.get("url"), 2048)))
         elif path == "/api/apps" and self.server.desktop:
             action = body.get("action", "open")
             if action == "configure":
@@ -321,13 +327,23 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "install":
                 self.server.app_installs.start(body.get("id"))
             else:
-                open_app(self.server.store, body.get("id"), action)
+                with self.server.pointer.during("launch"):
+                    open_app(self.server.store, body.get("id"), action)
         elif path == "/api/computer" and self.server.desktop:
-            self.send(200, automate(body))
+            follow = body.get("action") in ("click", "write") and body.get("cursor") is True
+            with self.server.pointer.during("follow" if follow else None):
+                self.send(200, automate(body))
             return
         elif path == "/api/note-search":
             self.send(200, notes_search(self.server.store, self.server.resources, clean(body.get("query"), 800)))
             return
+        elif path == "/api/desktop-pointer" and self.server.desktop:
+            enabled = body.get("enabled")
+            if type(enabled) is not bool:
+                raise ValueError("Kies of de Jesse-cursor zichtbaar is.")
+            self.server.store.write("INSERT OR REPLACE INTO settings VALUES('hide_desktop_pointer',?)",
+                                    "0" if enabled else "1")
+            self.server.pointer.configure(enabled)
         elif path == "/api/background" and self.server.desktop:
             if type(body.get("enabled")) is not bool:
                 raise ValueError("Kies of Jesse in de achtergrond blijft draaien.")
@@ -409,7 +425,8 @@ class Handler(BaseHTTPRequestHandler):
             account = row[0]
             action = body.get("action")
             if action == "open":
-                open_chrome(account["url"])
+                with self.server.pointer.during("chrome"):
+                    open_chrome(account["url"])
             elif action == "fill":
                 if not self.server.launcher:
                     raise ValueError("De Jesse-browser is niet beschikbaar.")

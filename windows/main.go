@@ -46,6 +46,10 @@ func message(text string) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--desktop-pointer" {
+		runDesktopPointer(os.Stdin)
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--restart-after" {
 		if err := restartAfter(os.Args[2]); err != nil {
 			message("Jesse AI kon niet opnieuw openen. " + err.Error())

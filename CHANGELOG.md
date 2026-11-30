@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.7.5
+
+- De Jesse-cursor verschijnt ook boven andere Windows-vensters bij het openen van programma’s en websites en bij zichtbare klik- en schrijfacties.
+- De optie **Jesse-cursor buiten de app tonen** staat standaard aan en wordt lokaal bewaard.
+
 ## 0.7.4
 
 - Chat begrijpt onder meer ‘open Roblox op Google’, ‘nee Roblox openen op Google’ en ‘jij doet het voor mij’. Bij een indirecte opdracht kan het lokale model een bestaande open- of zoekactie selecteren.

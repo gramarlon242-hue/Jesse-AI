@@ -732,6 +732,7 @@ async function boot() {
   const session = await api("/api/session");
   state.session = session;
   state.setup = session.desktop_setup;
+  $("#desktop-pointer").checked = session.desktop_pointer !== false;
   if (session.desktop) {
     document.body.classList.add("desktop-chat");
     $("#workspace-menu").open = false;

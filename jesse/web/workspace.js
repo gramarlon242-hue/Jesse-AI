@@ -328,6 +328,20 @@ const windowsWorkspace = (() => {
     formNode.reset();
     await automations();
   });
+  $("#desktop-pointer").addEventListener("change", async (event) => {
+    const box = event.target;
+    const enabled = box.checked;
+    box.disabled = true;
+    try {
+      await api("/api/desktop-pointer", "POST", {enabled});
+      box.checked = enabled;
+    } catch (error) {
+      box.checked = !enabled;
+      showError(error);
+    } finally {
+      box.disabled = false;
+    }
+  });
   $("#keep-background").addEventListener("change", (event) => {
     void api("/api/background", "POST", {enabled: event.target.checked}).catch((error) => {
       event.target.checked = !event.target.checked;

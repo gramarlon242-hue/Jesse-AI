@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from .apps import open_app
 from .calculator import calculate
 from .computer import browser_destination, browser_reference, google_search, parse_command, perform
+from .desktop_pointer import DesktopPointer, pointer_mode
 from .documents import format_for
 from .providers import image_context
 from .tools import TOOLS, Stopped, execute
@@ -209,9 +210,10 @@ def recent_browser_destination(store, conversation):
 
 
 class Engine:
-    def __init__(self, store, models, folder, computer=False, resources=None):
+    def __init__(self, store, models, folder, computer=False, resources=None, pointer=None):
         self.store, self.models, self.folder = store, models, folder
         self.computer = computer
+        self.pointer = pointer or DesktopPointer()
         self.resources = resources
         self.pending = deque()
         self.active = {}
@@ -383,14 +385,15 @@ class Engine:
                           "Computeracties uitleggen" if kind == "help" else f"{label} openen")
                 event("step", {"text": action, "stage": 4})
                 check()
-                if kind == "app":
-                    try:
-                        open_app(self.store, value)
-                    except ValueError as exc:
-                        raise RuntimeError(str(exc)) from exc
-                    result = f"Ik heb {label} geopend."
-                else:
-                    result, artifact = perform(computer_action, self.folder / f"{task}.png", check=check)
+                with self.pointer.during(pointer_mode(kind)):
+                    if kind == "app":
+                        try:
+                            open_app(self.store, value)
+                        except ValueError as exc:
+                            raise RuntimeError(str(exc)) from exc
+                        result = f"Ik heb {label} geopend."
+                    else:
+                        result, artifact = perform(computer_action, self.folder / f"{task}.png", check=check)
                 if destination := browser_destination(computer_action):
                     browser_label, address = destination
                     event("browser-context", {"label": browser_label, "url": address})
