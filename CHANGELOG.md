@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.7.10
+
+- **Opnieuw starten** opent Jesse ook als GitHub offline is. Een al gedownloade en gecontroleerde update kan direct worden geïnstalleerd.
+- Tijdens het wachten kun je **Zonder update herstarten** kiezen. Als Windows de herstart niet kan voorbereiden, blijft het huidige venster open.
+
 ## 0.7.9
 
 - Nieuwe versies worden automatisch gebouwd, ondertekend en uitgerold zodra ze in `main` staan. Je hoeft Jesse alleen opnieuw te starten.
