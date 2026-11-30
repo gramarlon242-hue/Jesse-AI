@@ -8,9 +8,10 @@ import uuid
 from collections import deque
 from urllib.error import HTTPError
 
-from .apps import open_app
+from .apps import open_app, web_address
 from .calculator import calculate
 from .computer import browser_destination, browser_reference, google_search, parse_command, perform
+from .web_targets import SITE_NAMES, name_key, site_action
 from .desktop_pointer import DesktopPointer, pointer_mode
 from .documents import format_for
 from .providers import image_context
@@ -126,7 +127,7 @@ def planned_desktop_action(prompt, raw):
         return google_search(target)
     if fields.get("action") == "open":
         action = parse_command("open " + target)
-        if action and action[0] in ("website", "program", "shortcut", "folder", "app"):
+        if action and action[0] in ("website", "choose_site", "program", "shortcut", "folder", "app"):
             return action
     return None
 
@@ -152,11 +153,57 @@ def quick_answer(prompt, hardware):
     return None
 
 
+def open_choice_reply(store, conversation, task, prompt):
+    # A reply can refer only to the last submitted turn before this one in this chat.
+    rows = store.query(
+        "SELECT e.kind,e.value FROM events e JOIN tasks t ON t.id=e.task WHERE "
+        "e.kind IN ('open-question','browser-context') AND t.state='done' AND t.id=("
+        "SELECT id FROM tasks WHERE conversation=? AND rowid<(SELECT rowid FROM tasks WHERE id=?) "
+        "ORDER BY rowid DESC LIMIT 1) ORDER BY e.id DESC LIMIT 1", conversation, task,
+    )
+    if not rows:
+        return None
+    answer = prompt.strip().casefold().rstrip(" .!?")
+    correction = re.fullmatch(r"(?:nee[, ]+(?:ik bedoel(?:de)? )?|ik bedoel(?:de)? )(.+)", answer)
+    if correction and (label := SITE_NAMES.get(name_key(correction[1]))):
+        return site_action(label)
+    if rows[0]["kind"] != "open-question":
+        return None
+    question = json.loads(rows[0]["value"])
+    if answer in ("nee", "annuleer", "laat maar", "geen van beide"):
+        return "dismiss", "", None
+    yes = answer in ("ja", "ja graag", "graag", "doe maar", "doe het")
+    options = question["options"]
+    if not options:
+        if yes or answer in ("zoek maar", "zoek op google"):
+            return google_search(question["target"])
+        if " " not in prompt.strip() and "." in prompt:
+            address = parse_command("open " + prompt.strip())
+            if address and address[0] == "website":
+                return address
+        return None
+    ordinals = ("eerste", "tweede", "derde", "vierde")
+    for index, label in enumerate(options):
+        if (answer == str(index + 1) or (index < len(ordinals) and answer.removeprefix("de ") == ordinals[index]) or
+                SITE_NAMES.get(name_key(answer)) == label or (yes and len(options) == 1)):
+            return site_action(label)
+    provider = re.fullmatch(r"(?:die van )?(google|microsoft|apple)", answer)
+    if provider:
+        choices = {"google": ("Gmail", "Google Agenda", "Google Drive"),
+                   "microsoft": ("Outlook", "Outlook Agenda", "OneDrive"), "apple": ("iCloud",)}
+        matches = [label for label in options if label in choices[provider[1]]]
+        if len(matches) == 1:
+            return site_action(matches[0])
+    if yes or answer.isdecimal() or provider:
+        return "choose_site", question["target"], options
+    return None
+
+
 def repeat_open_action(store, conversation, task):
     previous = store.query("SELECT prompt FROM tasks WHERE conversation=? AND id!=? ORDER BY rowid DESC LIMIT 1",
                            conversation, task)
     action = parse_command(previous[0]["prompt"]) if previous else None
-    if action and action[0] in ("website", "roblox_search", "roblox_game", "folder", "program", "app", "shortcut"):
+    if action and action[0] in ("website", "web_search", "roblox_search", "roblox_game", "folder", "program", "app", "app_web", "shortcut"):
         return action
     return None
 
@@ -352,7 +399,9 @@ class Engine:
                 r"(?:jij doet (?:het|dat)(?: voor mij)?|doe (?:het|dat)(?: dan| voor mij)?|doe dan)[?!.]?", prompt.strip(), re.I)
             computer_action = None
             if self.computer and plain:
-                if repeat:
+                if not reference and (reply := open_choice_reply(self.store, conversation, task, prompt)):
+                    computer_action = reply
+                elif repeat:
                     computer_action = repeat_open_action(self.store, conversation, task)
                 elif reference:
                     previous = recent_browser_destination(self.store, conversation)
@@ -381,7 +430,15 @@ class Engine:
             if computer_action:
                 self.store.write("UPDATE tasks SET tool='computer' WHERE id=?", task)
                 kind, label, value = computer_action
-                action = ("Screenshot maken" if kind == "capture" else
+                if kind == "app_web":
+                    try:
+                        address = web_address(self.store, value)
+                    except ValueError as exc:
+                        raise RuntimeError(str(exc)) from exc
+                    computer_action = ("website", label, address)
+                    kind, label, value = computer_action
+                action = ("Bestemming verduidelijken" if kind in ("choose_site", "unknown_target", "missing_app", "dismiss") else
+                          "Screenshot maken" if kind == "capture" else
                           "Computeracties uitleggen" if kind == "help" else f"{label} openen")
                 event("step", {"text": action, "stage": 4})
                 check()
@@ -394,6 +451,8 @@ class Engine:
                         result = f"Ik heb {label} geopend."
                     else:
                         result, artifact = perform(computer_action, self.folder / f"{task}.png", check=check)
+                if kind in ("choose_site", "unknown_target"):
+                    event("open-question", {"target": label, "options": value or []})
                 if destination := browser_destination(computer_action):
                     browser_label, address = destination
                     event("browser-context", {"label": browser_label, "url": address})

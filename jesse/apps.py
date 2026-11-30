@@ -110,6 +110,17 @@ def save_address(store, key, value):
         store.write("INSERT OR REPLACE INTO settings VALUES(?,?)", "app:" + key, app_address(value))
 
 
+def web_address(store, key):
+    app = APPS[key]
+    if address := configured(store, key):
+        return app_address(address)
+    if app.web:
+        return app.web
+    if app.configurable:
+        raise ValueError(f"Voeg onder Apps het webadres van je {app.name}-server toe.")
+    raise ValueError(f"Voor {app.name} kent Jesse alleen de Windows-app.")
+
+
 def open_app(store, key, action="open"):
     if not isinstance(key, str) or key not in APPS:
         raise ValueError("Onbekende app.")

@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from .apps import ALIASES, APPS
 from .chrome import open_chrome
+from .web_targets import SITE_NAMES, name_key, named_site
 from .windows_actions import personal_path, system_action
 
 
@@ -31,10 +32,6 @@ FOLDERS = {
     "documenten": ("Documenten", "shell:Personal"),
     "downloads": ("Downloads", "shell:Downloads"),
 }
-WEBSITES = {
-    "roblox": ("Roblox", "https://www.roblox.com/"), "youtube": ("YouTube", "https://www.youtube.com/"),
-    "google": ("Google", "https://www.google.com/"), "github": ("GitHub", "https://github.com/"),
-}
 ROBLOX_GAMES = {"steal a creature": ("Steal a Creature", "107203649927250")}
 ROBLOX_SEARCH_TITLES = {"create a creature": "Create a Creature"}
 AUTOMATION_LOCK = threading.Lock()
@@ -51,7 +48,7 @@ def browser_reference(prompt):
 def browser_destination(action):
     if action:
         kind, label, value = action
-        if kind in ("website", "roblox_search"):
+        if kind in ("website", "web_search", "roblox_search"):
             return label, value
         if kind == "roblox_game":
             return label, f"https://www.roblox.com/games/{value}"
@@ -59,7 +56,7 @@ def browser_destination(action):
 
 
 def google_search(label):
-    return "website", label, "https://www.google.com/search?" + urlencode({"q": label})
+    return "web_search", label, "https://www.google.com/search?" + urlencode({"q": label})
 
 
 def roblox_command(text):
@@ -80,6 +77,19 @@ def roblox_command(text):
         title = search_title or title
         query = urlencode({"Keyword": title})
         return "roblox_search", title, f"https://www.roblox.com/discover/?{query}"
+    return None
+
+
+def installed_shortcut(name, alternative=None):
+    if os.name != "nt":
+        return None
+    names = {name_key(name), name_key(alternative or name)}
+    for variable in ("APPDATA", "PROGRAMDATA"):
+        if base := os.getenv(variable):
+            menu = Path(base) / "Microsoft/Windows/Start Menu/Programs"
+            matches = [link for link in menu.rglob("*.lnk") if name_key(link.stem) in names]
+            if len(matches) == 1:
+                return "shortcut", matches[0].stem, str(matches[0])
     return None
 
 
@@ -113,7 +123,10 @@ def parse_command(prompt):
     if search:
         return google_search(search[1])
     text = re.sub(r"^(?:nee[, ]+|graag\s+)", "", text, flags=re.I)
-    browser_suffix = re.compile(r"\s+(?:op|via|in|met) (?:google(?: chrome)?|chrome)[.?!]?$", re.I)
+    go = re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij) )?(?:even )?naar (.+?) gaan[.!?]?", text, re.I)
+    if go:
+        text = "ga naar " + go[1]
+    browser_suffix = re.compile(r"\s+(?:op|via|in|met) (?:google(?: chrome)?|chrome|(?:de |mijn )?browser)[.?!]?$", re.I)
     browser = browser_suffix.search(text)
     if browser:
         text = text[:browser.start()].strip()
@@ -136,24 +149,51 @@ def parse_command(prompt):
         return "capture", "Hoofdscherm", None
     if game := roblox_command(text):
         return game
-    target_text = re.fullmatch(r"(?:(?:graag|please) )?(?:open|ga naar|surf naar|go to)\s+(.+)", text, re.I)
+    target_text = re.fullmatch(r"(?:(?:graag|please) )?(?:open|start|ga naar|surf naar|go to|breng (?:me|mij) naar)\s+(.+)", text, re.I)
     if not target_text:
         target_text = re.fullmatch(r"(?:(?:kun|kan|wil) je|zou je)\s+(.+?)\s+openen[.!?]?", text, re.I)
     if not target_text:
         return None
     target = target_text[1].strip()
+    if disk := re.fullmatch(r"([A-Za-z]):[\\/]?", target):
+        letter = disk[1].upper()
+        return "folder", "Schijf " + letter, letter + ":\\"
     if re.match(r'^["“]?[A-Za-z]:[\\/]', target):
         return "open_path", "Bestand of map", target
-    name = re.sub(r"^(?:mijn|de map|de) ", "", target.lower().rstrip(".!?"))
-    if name in PROGRAMS:
+    target_name = re.sub(r"(?:\s+(?:even|eens|alsjeblieft|alstublieft|aub|voor me|voor mij))+(?:[.?!])?$", "", target, flags=re.I)
+    supplied_name = re.sub(r"^(?:(?:even|eens|aub)\s+)+", "", target_name, flags=re.I).strip()
+    target_name = re.sub(r"^(?:(?:even|eens|mijn|m’n|m'n|de|het|aub)\s+)+", "", target_name, flags=re.I)
+    local_app = bool(re.search(r"^(?:app|programma)\s|\sapp[.?!]?$", target_name, re.I))
+    web_only = bool(browser or re.match(r"^(?:website|site|webversie van)\s", target_name, re.I))
+    target_name = re.sub(r"^(?:app |programma |website |site |webversie van |map )|\sapp[.?!]?$", "", target_name, flags=re.I)
+    target = target_name.strip(' "“”')
+    name = target.casefold().rstrip(".!?")
+    if not web_only and re.match(r"^(?:(?:even|eens|mijn|de) )*map ", supplied_name, re.I):
+        if name in FOLDERS:
+            return "folder", *FOLDERS[name]
+        return "open_path", "Map", target
+    if name in PROGRAMS and not web_only:
         return "program", *PROGRAMS[name]
-    if name in FOLDERS:
+    if name in FOLDERS and not web_only:
         return "folder", *FOLDERS[name]
-    if name in WEBSITES:
-        return "website", *WEBSITES[name]
     if name in ALIASES:
         key = ALIASES[name]
-        return "app", APPS[key].name, key
+        return ("app_web" if web_only else "app"), APPS[key].name, key
+    if local_app and not web_only:
+        match = installed_shortcut(name, SITE_NAMES.get(name_key(name)))
+        if match:
+            return match
+        if site := named_site(name):
+            if site[0] == "website":
+                return "choose_site", target, (site[1],)
+        return "missing_app", name, None
+    if site := named_site(name):
+        return site
+    if not web_only:
+        disk = re.fullmatch(r"(?:schijf ([a-z]):?|([a-z])[- ]schijf)", name)
+        if disk:
+            letter = (disk[1] or disk[2]).upper()
+            return "folder", "Schijf " + letter, letter + ":\\"
     if re.fullmatch(r"https?://[^\s<>\x00-\x1f\x7f\"\\]{1,2048}", target, re.I):
         try:
             url = urlsplit(target)
@@ -163,17 +203,17 @@ def parse_command(prompt):
             pass
     if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[a-zA-Z]{2,24}(?:/[^\s<>\\\x00-\x1f]*)?", target):
         return "website", target, "https://" + target
-    if browser and name and not re.search(r"[:/\\]", target):
+    if re.fullmatch(r"[\w .&()+-]{1,100}", name):
+        if not web_only and (shortcut := installed_shortcut(name, supplied_name)):
+            return shortcut
+        if suggestion := named_site(name, suggest=True):
+            return suggestion
+    if web_only and name and not re.search(r"[:/\\]", target):
         return google_search(target)
-    if os.name == "nt" and re.fullmatch(r"[\w .&()+-]{1,100}", target):
-        for variable in ("APPDATA", "PROGRAMDATA"):
-            if base := os.getenv(variable):
-                menu = Path(base) / "Microsoft/Windows/Start Menu/Programs"
-                matches = [link for link in menu.rglob("*.lnk") if link.stem.casefold() == name]
-                if len(matches) == 1:
-                    return "shortcut", matches[0].stem, str(matches[0])
+    if text.casefold().startswith("start ") and not local_app and not web_only:
+        return None
     if not re.search(r"[:/\\]", target):
-        return "unknown_target", target, None
+        return "unknown_target", supplied_name, None
     return None
 
 
@@ -233,7 +273,15 @@ def perform(action, target, *, check=lambda: None):
         capture_primary_screen(target)
         return "Ik heb een screenshot van je hoofdscherm gemaakt.", target.name
     if kind == "unknown_target":
-        return f"Ik herken ‘{label}’ nog niet. Geef het webadres of zeg op welk platform het staat.", None
+        return f"Zal ik op Google zoeken naar ‘{label}’? Je kunt ook het webadres sturen.", None
+    if kind == "missing_app":
+        return f"Ik vind ‘{label}’ niet in het Startmenu. Stuur ‘open’ gevolgd door de naam die je daar ziet.", None
+    if kind == "choose_site":
+        if len(value) == 1:
+            return f"Wil je dat ik {value[0]} in Chrome open?", None
+        return "Welke wil je openen? " + " · ".join(f"{i}. {name}" for i, name in enumerate(value, 1)), None
+    if kind == "dismiss":
+        return "Oké, ik heb niets geopend.", None
     try:
         if kind == "shortcut":
             os.startfile(value)
@@ -248,6 +296,9 @@ def perform(action, target, *, check=lambda: None):
         if kind == "roblox_search":
             open_chrome(value)
             return f"Ik heb op Roblox gezocht naar ‘{label}’ en de resultaten in Chrome geopend.", None
+        if kind == "web_search":
+            open_chrome(value)
+            return f"Ik heb de Google-zoekresultaten voor ‘{label}’ geopend.", None
         if kind == "website":
             open_chrome(value)
             return f"Ik heb {label} geopend in Google Chrome.", None

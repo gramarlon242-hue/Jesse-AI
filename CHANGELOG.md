@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.7.6
+
+- Korte namen als ‘drive’, ‘docs’ en ‘maps’ openen de bijbehorende dienst rechtstreeks in Chrome. Deze opdrachten werken ook tijdens het laden van het taalmodel.
+- Bij ‘open mail’, ‘open agenda’ en kleine typefouten stelt Jesse een gerichte vraag. Je kunt antwoorden met een naam of nummer en een verkeerde bestemming direct corrigeren met bijvoorbeeld ‘nee, ik bedoel OneDrive’.
+- Voor onbekende namen kan Jesse op verzoek Google openen met de opgegeven zoekterm. Bij een lokale schijf of een expliciet gevraagde Windows-app zoekt Jesse op de pc.
+
 ## 0.7.5
 
 - De Jesse-cursor verschijnt ook boven andere Windows-vensters bij het openen van programma’s en websites en bij zichtbare klik- en schrijfacties.

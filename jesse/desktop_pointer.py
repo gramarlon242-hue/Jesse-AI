@@ -76,7 +76,7 @@ class DesktopPointer:
 
 
 def pointer_mode(kind):
-    if kind in ("website", "roblox_search"):
+    if kind in ("website", "web_search", "roblox_search"):
         return "chrome"
     if kind in ("program", "shortcut", "folder", "open_path", "roblox_game", "app"):
         return "launch"

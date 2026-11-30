@@ -33,6 +33,8 @@ class Store:
                     id INTEGER PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
                     kind TEXT NOT NULL, value TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS tasks_by_conversation ON tasks(conversation);
+                CREATE INDEX IF NOT EXISTS events_by_task_kind ON events(task,kind);
                 CREATE TABLE IF NOT EXISTS notes(
                     id INTEGER PRIMARY KEY, text TEXT NOT NULL, updated TEXT NOT NULL
                 );
