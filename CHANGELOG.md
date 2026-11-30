@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.7.12
+
+- Ook tekst tussen enkele aanhalingstekens blijft berichtinhoud. Bij onafgemaakte aanhalingstekens vraagt Jesse om verduidelijking voordat een computeractie begint.
+
 ## 0.7.11
 
 - Samengestelde computeropdrachten worden in volgorde uitgevoerd. Volledige vervolginstructies worden niet meer als één websitenaam opgezocht. Bij een onduidelijke stap vraagt Jesse door voordat hij verdergaat.
