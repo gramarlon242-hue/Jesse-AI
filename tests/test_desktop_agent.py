@@ -126,6 +126,11 @@ class DesktopValidation(TestCase):
         with self.assertRaises(ValueError):
             validated_action({'action':'keys','keys':['CTRL','W']}, screen(), 'druk op Ctrl+T')
 
+    def test_unrequested_app_closing_is_rejected(self):
+        with self.assertRaises(ValueError):
+            validated_action({'action':'keys','keys':['ALT','F4']}, screen(), 'open kladblok en schrijf een lijst')
+        self.assertEqual(validated_action({'action':'keys','keys':['ALT','F4']}, screen(), 'druk op Alt+F4')['keys'], ['ALT','F4'])
+
     def test_native_input_validation_rejects_bad_keys_scrolls_and_flags(self):
         for action in ({'action': 'keys', 'window': 1, 'keys': ['ENTER', 'CTRL']},
                        {'action': 'keys', 'window': 1, 'keys': ['{evil}']},

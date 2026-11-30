@@ -62,11 +62,14 @@ def run():
                 assert result.get('done'), result
                 time.sleep(.15)
             act('focus')
-            editor = next(row for row in inspect() if row['label'] == 'Editor')
+            controls = inspect()
+            editors = [row for row in controls if row.get('write')]
+            assert len(editors) == 1, controls
+            editor = editors[0]
             act('write', element=editor['id'], label=editor['label'], text='Start')
             act('keys', keys=['CTRL','A'])
             act('type', text='Brood {kaas}%+ en café')
-            editor = next(row for row in inspect() if row['label'] == 'Editor')
+            editor = next(row for row in inspect() if row['id'] == editor['id'])
             assert editor['value'] == 'Brood {kaas}%+ en café', editor
             ctypes.windll.user32.SetCursorPos(4,4)
             button = next(row for row in inspect() if row['label'] == 'Klaar')
