@@ -28,7 +28,7 @@ from .chrome import open_chrome
 from .computer import automate
 from . import __version__
 from .desktop_pointer import DesktopPointer
-from .desktop_setup import DesktopSetup
+from .desktop_setup import LARGE, DesktopSetup, preferred_chat_model
 from .documents import FORMATS
 from .engine import Engine, attachment_image
 from .memory import notes_search
@@ -74,7 +74,8 @@ class App(ThreadingHTTPServer):
         self.app_installs = AppInstallations(data)
         self.resources = Resources(data, local_runtime)
         gpu = self.resources.executable("vulkan") if self.desktop and self.setting("vulkan") else None
-        self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None) if local_runtime else None
+        self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None,
+                                  large=self.setting("large_chat")) if local_runtime else None
         self.vision_setup = DesktopSetup(self.hardware, local_runtime, data, vision=True) if local_runtime else None
         self.models = Models(llama_port, self.hardware, self.setup, self.vision_setup)
         self.plugins = data / "plugins"
@@ -196,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
                     "checkpoints": [] if self.server.desktop else checkpoints(),
-                    "vulkan": self.server.setting("vulkan"),
+                    "vulkan": self.server.setting("vulkan"), "large_chat": self.server.setting("large_chat"),
                     "desktop_setup": self.server.setup.status() if self.server.setup else None}
         elif path == "/api/resources":
             data = self.server.resources.status()
@@ -348,6 +349,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Kies of Jesse in de achtergrond blijft draaien.")
             self.server.store.write("INSERT OR REPLACE INTO settings VALUES('background',?)",
                                     "1" if body["enabled"] else "0")
+        elif path == "/api/chat-model" and self.server.desktop and self.server.setup:
+            enabled = body.get("enabled")
+            if type(enabled) is not bool:
+                raise ValueError("Kies een geldig chatmodel.")
+            if enabled and preferred_chat_model(self.server.hardware.get("ram_bytes") or 0, self.server.data, True) != LARGE:
+                raise ValueError("Het 9B-model vraagt een pc met 16 GB RAM en voldoende vrije opslag voor de download van 5,68 GB.")
+            self.server.store.write("INSERT OR REPLACE INTO settings VALUES('large_chat',?)", "1" if enabled else "0")
         elif path == "/api/graphics" and self.server.desktop:
             if type(body.get("enabled")) is not bool:
                 raise ValueError("Kies of je Vulkan-versnelling wilt gebruiken.")

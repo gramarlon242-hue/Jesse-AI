@@ -22,6 +22,14 @@ class Store:
                         REFERENCES conversations(id) ON DELETE CASCADE,
                     role TEXT NOT NULL, text TEXT NOT NULL, artifact TEXT
                 );
+                CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages(conversation,id);
+                CREATE TABLE IF NOT EXISTS message_sources(
+                    message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, text TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS chat_summaries(
+                    conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                    digest TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(conversation,digest)
+                );
                 CREATE TABLE IF NOT EXISTS tasks(
                     id TEXT PRIMARY KEY, conversation TEXT NOT NULL
                         REFERENCES conversations(id) ON DELETE CASCADE,
@@ -103,7 +111,7 @@ class Store:
     def status(self, task, state, detail=None):
         self.write("UPDATE tasks SET state=?,detail=?,updated=? WHERE id=?", state, detail, now(), task)
 
-    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None, image=None):
+    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None, image=None, source=None):
         stamp = now()
         with self.connect() as db:
             if schedule:
@@ -116,8 +124,10 @@ class Store:
                 "INSERT INTO conversations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
                 (conversation, prompt.splitlines()[0][:65], stamp),
             )
-            db.execute("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'user',?,?)",
+            message = db.execute("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'user',?,?)",
                        (conversation, prompt, image))
+            if source is not None:
+                db.execute("INSERT INTO message_sources VALUES(?,?)", (message.lastrowid, source))
             db.execute(
                 "INSERT INTO tasks(id,conversation,prompt,tool,state,created,updated) VALUES(?,?,?,?,'queued',?,?)",
                 (task, conversation, prompt, tool, stamp, stamp),

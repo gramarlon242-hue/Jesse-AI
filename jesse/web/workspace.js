@@ -348,6 +348,19 @@ const windowsWorkspace = (() => {
       showError(error);
     });
   });
+  $("#large-chat").addEventListener("change", async (event) => {
+    const control = event.target;
+    const enabled = control.checked;
+    control.disabled = true;
+    try {
+      await api("/api/chat-model", "POST", {enabled});
+    } catch (error) {
+      control.checked = !enabled;
+      showError(error);
+    } finally {
+      control.disabled = false;
+    }
+  });
   $("#use-vulkan").addEventListener("change", (event) => {
     const control = event.target;
     void api("/api/graphics", "POST", {enabled: control.checked}).then(resources).catch((error) => {

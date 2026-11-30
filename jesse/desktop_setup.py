@@ -55,11 +55,18 @@ DETAILED = Model("Qwen3.5-4B", "Qwen3.5-4B-Q4_K_M.gguf", "e87f176479d0855a907a41
                  2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
                  "unsloth/Qwen3.5-4B-GGUF")
 
+LARGE = Model("Qwen3.5-9B", "Qwen3.5-9B-Q4_K_M.gguf", "3885219b6810b007914f3a7950a8d1b469d598a5",
+              5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+              "unsloth/Qwen3.5-9B-GGUF")
 
-def preferred_chat_model(ram, data):
+
+def preferred_chat_model(ram, data, large=False):
     folder = data / "models"
     free = shutil.disk_usage(data).free
-    for model, minimum in ((DETAILED, 11), (ASSISTANT, 7)):
+    tiers = [(DETAILED, 11), (ASSISTANT, 7)]
+    if large:
+        tiers.insert(0, (LARGE, 15))
+    for model, minimum in tiers:
         path = folder / model.filename
         if ram >= minimum * 1024 ** 3 and (file_size(path) == model.size or
                 free >= remaining_bytes(path, model, parallel=True) + 250 * BLOCK):
@@ -71,7 +78,7 @@ compact_cache_lock = threading.Lock()
 
 
 class DesktopSetup:
-    def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False):
+    def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False, large=False):
         self.runtime = runtime
         self.gpu_runtime = gpu_runtime
         self.device = "CPU"
@@ -81,7 +88,8 @@ class DesktopSetup:
             self.directory /= "vision"
         self.threads = max(1, min(hardware["threads"] or 1, 6))
         ram = hardware.get("ram_bytes") or 0
-        self.preferred = VISION if vision else preferred_chat_model(ram, data)
+        self.ram = ram
+        self.preferred = VISION if vision else preferred_chat_model(ram, data, large)
         self.model = self.preferred
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -92,6 +100,12 @@ class DesktopSetup:
         self.detail = "Jesse bereidt zijn lokale taalmodel voor…"
         if not vision:
             self.install()
+
+    @property
+    def context_window(self):
+        if self.vision or self.model in (COMPACT, STANDARD, LIGHT):
+            return 4096
+        return 12288 if self.ram >= 15 * 1024**3 else 8192
 
     def status(self):
         with self.lock:
@@ -154,12 +168,12 @@ class DesktopSetup:
                         raise RuntimeError(f"Er is onvoldoende vrije ruimte voor {model.name}.")
                     download_model(model, target, self.stopped, self.set_status)
             except (OSError, RuntimeError):
-                fallbacks = (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT)
+                fallbacks = (DETAILED, ASSISTANT, COMPACT, STANDARD, LIGHT)
                 for fallback in fallbacks:
                     previous = self.directory / fallback.filename
                     if self.stopped.is_set():
                         return
-                    if fallback is not model and verified_file(previous, fallback):
+                    if fallback.size < model.size and verified_file(previous, fallback):
                         with self.lock:
                             self.model = fallback
                         target = previous
@@ -174,7 +188,21 @@ class DesktopSetup:
                         return
                 except (OSError, RuntimeError):
                     logging.warning("De Vulkan-engine is teruggevallen op CPU.", exc_info=True)
-            self.launch(target, self.runtime, "CPU")
+            try:
+                self.launch(target, self.runtime, "CPU")
+            except RuntimeError:
+                if self.model != LARGE or self.stopped.is_set():
+                    raise
+                # A larger download may fit on disk while the runtime cannot allocate enough RAM.
+                for fallback in (DETAILED, ASSISTANT, COMPACT, STANDARD, LIGHT):
+                    path = self.directory / fallback.filename
+                    if verified_file(path, fallback):
+                        with self.lock:
+                            self.model = fallback
+                        self.launch(path, self.runtime, "CPU")
+                        break
+                else:
+                    raise
         except RuntimeError as exc:
             self.set_status("failed", str(exc))
         except OSError:
@@ -224,7 +252,7 @@ class DesktopSetup:
             self.process = subprocess.Popen([
                 str(runtime), "--model", str(target), "--alias", self.model.name,
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
-                "--ctx-size", "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
+                "--ctx-size", str(self.context_window), "--reasoning-budget", "256", "--reasoning-format", "deepseek",
                 "--parallel", "1", "--threads", str(self.threads),
                 "--n-gpu-layers", "999" if device == "Vulkan" else "0", "--no-webui", *vision_args,
             ], cwd=runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

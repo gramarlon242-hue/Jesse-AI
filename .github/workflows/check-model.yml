@@ -1,0 +1,19 @@
+name: Test the optional local chat model
+on:
+  push:
+    branches: [verify/local-chat-078]
+permissions:
+  contents: read
+jobs:
+  local-model:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONPATH = (Get-Location).Path
+          python windows/verify_chat_model.py

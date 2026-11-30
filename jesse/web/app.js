@@ -191,6 +191,7 @@ async function refreshModels() {
   state.modelCount = data.models.length;
   if (data.desktop_setup) state.setup = data.desktop_setup;
   $("#use-vulkan").checked = data.vulkan === true;
+  $("#large-chat").checked = data.large_chat === true;
   $("#graphics-status").textContent = data.desktop_setup?.device ?
     "Actief: " + data.desktop_setup.device : "";
   renderSetup();

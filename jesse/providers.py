@@ -102,10 +102,10 @@ class Models:
             result = []
             if endpoint:
                 _, _, name, size = endpoint
-                result.append({"name": name, "size": size, "source": "Jesse lokaal", "vision": False})
+                result.append({"name": name, "size": size, "source": "Jesse lokaal", "context": self.managed.context_window, "vision": False})
             if self.vision_setup and (endpoint := self.vision_setup.connection()):
                 _, _, name, size = endpoint
-                result.append({"name": name, "size": size, "source": "Jesse lokaal", "vision": True})
+                result.append({"name": name, "size": size, "source": "Jesse lokaal", "context": self.vision_setup.context_window, "vision": True})
             return result
         try:
             rows = read_json(OLLAMA, "/api/tags", timeout=2)["models"]
@@ -125,7 +125,11 @@ class Models:
         if self.llama:
             try:
                 data = read_json(self.llama, "/v1/models", timeout=2)
-                result.extend({"name": m["id"], "size": 0, "source": "llama.cpp", "vision": False}
+                try:
+                    context = int(read_json(self.llama, "/props", timeout=2)["default_generation_settings"]["n_ctx"])
+                except (OSError, KeyError, TypeError, ValueError):
+                    context = 4096
+                result.extend({"name": m["id"], "size": 0, "source": "llama.cpp", "context": context, "vision": False}
                               for m in data["data"])
             except (OSError, KeyError, ValueError):
                 pass
@@ -149,7 +153,23 @@ class Models:
         rows.sort(key=lambda model: (not model["size"], model["size"] if mode == "fast" else -model["size"]))
         return rows
 
-    def stream(self, model, messages, *, structured=False, max_tokens=None):
+    def token_count(self, model, messages, fallback):
+        base, headers = self.llama, None
+        if model.get("source") == "Jesse lokaal":
+            setup = self.vision_setup if model.get("vision") else self.managed
+            if connection := setup.connection():
+                base, headers, _, _ = connection
+        if not base or model.get("source") not in ("Jesse lokaal", "llama.cpp"):
+            return fallback
+        try:
+            text = [{"role": m["role"], "content": m["content"]} for m in messages]
+            prompt = read_json(base, "/apply-template", {"messages": text}, headers=headers)["prompt"]
+            tokens = read_json(base, "/tokenize", {"content": prompt, "parse_special": True}, headers=headers)
+            return len(tokens["tokens"])
+        except (OSError, KeyError, TypeError, ValueError):
+            return fallback
+
+    def stream(self, model, messages, *, structured=False, max_tokens=None, reasoning=False):
         limit = max_tokens or (768 if structured else 2048)
         if model["source"] == "Ollama":
             payload = {
@@ -188,7 +208,7 @@ class Models:
                 payload["repeat_penalty"] = 1.12
                 payload["cache_prompt"] = True
             if model["name"].startswith("Qwen3.5-"):
-                payload["chat_template_kwargs"] = {"enable_thinking": False}
+                payload["chat_template_kwargs"] = {"enable_thinking": reasoning}
             if model["vision"]:
                 payload["temperature"] = 0.35
                 payload["repeat_penalty"] = 1.16
