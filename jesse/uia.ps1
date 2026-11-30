@@ -62,18 +62,13 @@ function Write-Result($result) {
     ConvertTo-Json -Compress -Depth 5 -InputObject $result
 }
 
-function Move-JessePointer($window, $target) {
+function Move-JessePointerTo($window, [int]$x, [int]$y) {
+    # Glide the real pointer visibly to a screen point inside the active target window.
     $null = [JessePointer]::FocusWindow($window)
     Start-Sleep -Milliseconds 120
     if ([JessePointer]::GetForegroundWindow() -ne $window) { throw 'Het doelvenster is niet actief.' }
-    $point = [Windows.Point]::new(0, 0)
-    if (!$target.TryGetClickablePoint([ref]$point)) {
-        throw 'Maak het gekozen element volledig zichtbaar en probeer opnieuw.'
-    }
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
-    $x = [int]$point.X
-    $y = [int]$point.Y
     if (![Windows.Forms.SystemInformation]::VirtualScreen.Contains($x, $y)) {
         throw 'Het gekozen element valt buiten het scherm.'
     }
@@ -87,6 +82,59 @@ function Move-JessePointer($window, $target) {
         }
         Start-Sleep -Milliseconds 25
     }
+}
+
+function Center-Of($element) {
+    $box = $element.Current.BoundingRectangle
+    if ($box.IsEmpty -or $box.Width -lt 2 -or $box.Height -lt 2) { return $null }
+    return @([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+}
+
+function Invoke-JesseScroll($windowHandle, $window, [int]$amount) {
+    # Prefer the app's own scroll support; fall back to the wheel over the middle of the window.
+    $condition = New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty, $true)
+    $candidates = @($window.FindAll([Windows.Automation.TreeScope]::Subtree, $condition))
+    $best = $null; $bestArea = 0
+    foreach ($candidate in $candidates) {
+        $pattern = $null
+        if (!$candidate.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern, [ref]$pattern)) { continue }
+        if (!$pattern.Current.VerticallyScrollable) { continue }
+        $box = $candidate.Current.BoundingRectangle
+        if ($box.IsEmpty) { continue }
+        $area = $box.Width * $box.Height
+        if ($area -gt $bestArea) { $best = @($candidate, $pattern); $bestArea = $area }
+    }
+    $target = if ($best) { $best[0] } else { $window }
+    $center = Center-Of $target
+    if ($null -eq $center) { throw 'Er is geen zichtbaar gebied om te scrollen.' }
+    Move-JessePointerTo $windowHandle $center[0] $center[1]
+    if ($best) {
+        $pattern = $best[1]
+        $before = $pattern.Current.VerticalScrollPercent
+        $step = if ($amount -gt 0) { [Windows.Automation.ScrollAmount]::SmallIncrement } else { [Windows.Automation.ScrollAmount]::SmallDecrement }
+        for ($i = 0; $i -lt [Math]::Abs($amount) * 3; $i++) {
+            if ([JessePointer]::GetAsyncKeyState(27) -band 0x8000) { throw 'Windows-actie geannuleerd.' }
+            try { $pattern.ScrollVertical($step) } catch { break }
+        }
+        if ($pattern.Current.VerticalScrollPercent -ne $before) { return }
+    }
+    $wheel = $amount * -120
+    [JessePointer]::mouse_event(0x0800, 0, 0, [uint32]([int64]$wheel -band 0xffffffffL), [UIntPtr]::Zero)
+}
+
+function Move-JessePointer($window, $target) {
+    $point = [Windows.Point]::new(0, 0)
+    if (!$target.TryGetClickablePoint([ref]$point)) {
+        $center = Center-Of $target
+        if ($null -eq $center) { throw 'Maak het gekozen element volledig zichtbaar en probeer opnieuw.' }
+        $point = [Windows.Point]::new($center[0], $center[1])
+        Move-JessePointerTo $window ([int]$point.X) ([int]$point.Y)
+        return
+    }
+    $x = [int]$point.X
+    $y = [int]$point.Y
+    Move-JessePointerTo $window $x $y
     $current = [Windows.Forms.Cursor]::Position
     $confirmedPoint = [Windows.Point]::new(0, 0)
     if ([Math]::Abs($current.X - $x) -gt 3 -or [Math]::Abs($current.Y - $y) -gt 3 -or
@@ -127,7 +175,10 @@ try {
             throw 'Windows kon dit venster niet op de voorgrond zetten.'
         }
         if ([JessePointer]::GetAsyncKeyState(27) -band 0x8000) { throw 'Windows-actie geannuleerd.' }
-        if ($inputData.action -in @('scroll', 'focus')) { Move-JessePointer ([IntPtr][long]$inputData.window) $window }
+        if ($inputData.action -eq 'focus') {
+            $center = Center-Of $window
+            if ($null -ne $center) { Move-JessePointerTo ([IntPtr][long]$inputData.window) $center[0] $center[1] }
+        }
         if ($inputData.action -in @('type','keys') -and $inputData.focused_element) {
             $focusedNow = [Windows.Automation.AutomationElement]::FocusedElement
             if ($null -eq $focusedNow -or ($focusedNow.GetRuntimeId() -join ',') -ne $inputData.focused_element) {
@@ -152,8 +203,7 @@ try {
             }
         }
         if ($inputData.action -eq 'scroll') {
-            $amount = [int]$inputData.amount * -120
-            [JessePointer]::mouse_event(0x0800, 0, 0, [uint32]([int64]$amount -band 0xffffffffL), [UIntPtr]::Zero)
+            Invoke-JesseScroll ([IntPtr][long]$inputData.window) $window ([int]$inputData.amount)
         }
         if ($inputData.action -eq 'keys') {
             Add-Type -AssemblyName System.Windows.Forms
