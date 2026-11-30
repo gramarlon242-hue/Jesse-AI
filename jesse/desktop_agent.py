@@ -193,6 +193,65 @@ def save_destination(action, snapshot, goal):
     return action
 
 
+def editor_save_step(goal, snapshot, history):
+    """Complete a requested text-editor save from observed fields instead of guessing menus."""
+    outside = unquoted_text(goal) or ""
+    parts = command_parts(goal) or []
+    tail = parts[-1] if parts else outside
+    if not re.search(r"\b(?:kladblok|notepad)\b", outside, re.I):
+        return None
+    if not re.search(r"\b(?:schrijf|typ)\b", outside, re.I) or not re.search(r"\b(?:sla|opslaan|save)\b", tail, re.I):
+        return None
+    if parts and not re.match(r"^(?:sla|opslaan|save)\b", tail, re.I):
+        return None
+    folder = snapshot.get("folders", {}).get("desktop") if re.search(r"\b(?:bureaublad|desktop)\b", tail, re.I) else None
+    if not folder:
+        return None
+    writes = [item for item in history if item["action"].get("action") in ("write", "type")
+              and item["action"].get("text") and item["result"].get("done")
+              and re.search(r"kladblok|notepad", item["result"].get("window_title", ""), re.I)]
+    if not writes:
+        occupied = any(row.get("write") and row.get("value") and (
+            row.get("type") == "ControlType.Document" or (re.search(r"editor|document|tekst|text", row["label"], re.I)
+            and not re.search(r"zoek|search", row["label"], re.I))) for row in snapshot["controls"])
+        opened = any(item["action"].get("action") == "open" and not item["result"].get("error") for item in history)
+        if occupied and opened and re.search(r"kladblok|notepad", snapshot.get("title", ""), re.I):
+            return {"action":"keys", "keys":["CTRL","N"], "purpose":"requested_new_document"}
+        return None
+    content = writes[0]["action"]["text"]
+    quoted_names = [goal[left + 1:right - 1] for left, right in (quoted_spans(goal) or [])
+                    if goal[left + 1:right - 1].casefold().endswith('.txt')]
+    names = quoted_names or re.findall(r"(?<![\w.-])[\w.-]+\.txt\b", tail, re.I)
+    if len(set(names)) > 1:
+        return None
+    filename = names[0] if names else ("boodschappenlijst.txt" if "boodschappenlijst" in outside.casefold() else "notitie.txt")
+    if ntpath.basename(filename) != filename:
+        return None
+    fullpath = ntpath.join(folder, filename)
+    saving = [item for item in history if item["result"].get("editor_save") and not item["result"].get("error")]
+    saved = any(item["action"].get("action") == "click" and item["result"].get("done") and
+                re.search(r"opslaan als|save as", item["result"].get("window_title", ""), re.I) for item in saving)
+    title = snapshot.get("title", "")
+    if re.search(r"opslaan als|save as", title, re.I):
+        field = next((row for row in snapshot["controls"] if row.get("write") and re.search(r"bestandsnaam|file ?name", row["label"], re.I)), None)
+        if not field:
+            return None
+        if str(field.get("value") or "").strip('"') != fullpath:
+            return {"action":"write", "element":field["id"], "text":fullpath, "purpose":"requested_save"}
+        buttons = [row for row in snapshot["controls"] if row.get("click") and re.fullmatch(r"opslaan|save", row["label"], re.I)]
+        if len(buttons) == 1:
+            return {"action":"click", "element":buttons[0]["id"], "purpose":"requested_save"}
+        return None
+    visible_text = "\n".join(str(row.get("value") or "") for row in snapshot["controls"]).replace('\r\n','\n')
+    if content.replace('\r\n','\n').strip() not in visible_text:
+        return None
+    if saved and filename.casefold() in title.casefold():
+        return {"action":"done", "summary":f"Ik heb de tekst opgeslagen als {filename} op je bureaublad.", "evidence":title}
+    if not saving:
+        return {"action":"keys", "keys":["CTRL","SHIFT","S"], "purpose":"requested_save"}
+    return {"action":"wait", "purpose":"requested_save"}
+
+
 def confirmation_reason(proposal, action, snapshot):
     control = next((row for row in snapshot["controls"] if row["id"] == action.get("element")), {})
     focused = next((row for row in snapshot["controls"] if row.get("focused")), {})
@@ -206,7 +265,7 @@ def confirmation_reason(proposal, action, snapshot):
     label = control.get("label", "")
     if action["action"] == "click" and re.search(
             r"\b(?:verzend\w*|(?:verstuur|versturen)\w*|send|post|publiceer\w*|koop|kopen|buy|purchase|pay|betalen|afrekenen|"
-            r"verwijder\w*|delete|remove|wissen|shutdown|afsluiten|uitschakelen|inloggen|aanmelden|sign in)\b", label, re.I):
+            r"verwijder\w*|delete|remove|wissen|discard|don't save|niet opslaan|shutdown|afsluiten|uitschakelen|inloggen|aanmelden|sign in)\b", label, re.I):
         return label
     keys = action.get("keys", [])
     context = " ".join([snapshot.get("title", ""), *[row["label"] for row in snapshot["controls"]]])
@@ -255,13 +314,16 @@ def run_agent(goal, decide, open_target, check, event, *, limit=MAX_STEPS):
                                   for key, value in item["action"].items()}, "result": item["result"]}
                       for item in history[-8:]]
             payload = {"goal": goal, "observation": snapshot, "recent_steps": recent, "plan": plan, "step": number}
-            raw = decide(AGENT_PROMPT, payload, image)
+            proposal = editor_save_step(goal, snapshot, history)
+            automatic = proposal is not None
+            if proposal is None:
+                raw = decide(AGENT_PROMPT, payload, image)
+                try:
+                    proposal = json.loads(raw)
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError("Het lokale model gaf geen geldige volgende stap terug.") from exc
             image = None
             check()
-            try:
-                proposal = json.loads(raw)
-            except (TypeError, ValueError) as exc:
-                raise RuntimeError("Het lokale model gaf geen geldige volgende stap terug.") from exc
             if not isinstance(proposal, dict):
                 raise RuntimeError("Het lokale model gaf een ongeldige stap terug.")
             kind = proposal.get("action")
@@ -319,7 +381,8 @@ def run_agent(goal, decide, open_target, check, event, *, limit=MAX_STEPS):
                     result = {"screenshot": True}
                 elif kind == "open":
                     direct = re.sub(r"^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)", "", tidy(goal), flags=re.I)
-                    if re.match(r"^(?:typ|type|druk)\b", direct, re.I) and not re.search(r"\b(?:open|start|ga naar)\b", unquoted_text(goal) or "", re.I):
+                    explicit_open = any(re.match(r"^(?:open|start|ga naar)\b", tidy(part), re.I) for part in (command_parts(goal) or []))
+                    if re.match(r"^(?:typ|type|druk)\b", direct, re.I) and not explicit_open:
                         raise ValueError("Een andere app openen is niet gevraagd voor deze invoeractie.")
                     result = {"result": open_target(proposal.get("target"))}
                     preferred, offset = None, 0
@@ -345,6 +408,9 @@ def run_agent(goal, decide, open_target, check, event, *, limit=MAX_STEPS):
             check()
             if not result.get("error"):
                 incomplete = 0
+            result["window_title"] = snapshot.get("title", "")
+            if automatic and proposal.get("purpose") == "requested_save":
+                result["editor_save"] = True
             history.append({"action": proposal, "result": result})
             event("step", {"text": f"Stap {number} · " + (result.get("error") or "uitgevoerd; resultaat opnieuw bekijken"), "stage": 4})
         raise RuntimeError(f"Het maximum van {limit} stappen is bereikt. De taak is nog niet afgerond.")

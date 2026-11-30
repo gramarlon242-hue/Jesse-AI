@@ -4,7 +4,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from jesse.computer import automate, core_target
-from jesse.desktop_agent import confirmation_reason, interactive_request, run_agent, validated_action
+from jesse.desktop_agent import confirmation_reason, editor_save_step, interactive_request, run_agent, validated_action
 from jesse.engine import planned_desktop_action
 from jesse.tools import Stopped
 
@@ -90,6 +90,16 @@ class DesktopLoop(TestCase):
             self.run_steps([{'action': 'wait'}] * 3, limit=3)
         with patch('jesse.desktop_agent.time.sleep'), self.assertRaisesRegex(RuntimeError, 'geen zichtbare voortgang'):
             self.run_steps([{'action': 'wait'}] * 5)
+
+    def test_words_to_type_do_not_authorize_opening_the_named_site(self):
+        replies = [json.dumps({'plan':['Typ de woorden']}), json.dumps({'action':'open','target':'youtube'}),
+                   json.dumps({'action':'blocked','reason':'De extra openactie is niet gevraagd.'})]
+        opener = Mock()
+        with patch('jesse.desktop_agent.observe', return_value=screen()):
+            result = run_agent('typ de woorden open youtube in het actieve veld', Mock(side_effect=replies),
+                               opener, lambda:None, Mock())
+        opener.assert_not_called()
+        self.assertIn('niet gevraagd', result)
 
     def test_screenshot_is_passed_to_the_next_decision(self):
         def capture(path):
@@ -259,3 +269,33 @@ class SaveDestinations(TestCase):
         frame['controls'].append({'id':'1,3','label':'Opslaan','click':True,'write':False})
         with self.assertRaisesRegex(ValueError, 'volledige bestandspad'):
             validated_action({'action':'click','element':'1,3'},frame,'sla op mijn bureaublad op')
+
+
+class EditorSaveSteps(TestCase):
+    def test_requested_save_completes_from_observations_without_rewriting_the_document(self):
+        goal = 'open kladblok en schrijf een lijst en sla op als lijst.txt op mijn bureaublad'
+        frame = screen(value='Brood\nMelk')
+        frame['folders'] = {'desktop': r'C:\Users\Me\Desktop'}
+        writes = [{'action':{'action':'write','text':'Brood\nMelk'}, 'result':{'done':True,'window_title':'Naamloos - Kladblok'}}]
+        step = editor_save_step(goal,frame,writes)
+        self.assertEqual(step['keys'], ['CTRL','SHIFT','S'])
+        saving = writes + [{'action':step,'result':{'done':True,'editor_save':True}}]
+        dialog = screen('Opslaan als',label='Bestandsnaam')
+        dialog['folders'] = frame['folders']
+        fill = editor_save_step(goal,dialog,saving)
+        self.assertEqual(fill['text'], r'C:\Users\Me\Desktop\lijst.txt')
+        dialog['controls'][0]['value'] = fill['text']
+        dialog['controls'].append({'id':'1,3','label':'Opslaan','click':True,'write':False})
+        self.assertEqual(editor_save_step(goal,dialog,saving)['element'], '1,3')
+        frame['title'] = 'lijst.txt - Kladblok'
+        self.assertEqual(editor_save_step(goal,frame,saving)['action'], 'wait')
+        saving.append({'action':{'action':'click'},'result':{'done':True,'editor_save':True,'window_title':'Opslaan als'}})
+        self.assertEqual(editor_save_step(goal,frame,saving)['action'], 'done')
+        self.assertIsNone(editor_save_step(goal + ' en open YouTube',frame,saving))
+
+    def test_existing_editor_text_is_preserved_in_a_new_document(self):
+        frame = screen(value='Mijn bestaande notities', label='Teksteditor')
+        frame['folders'] = {'desktop':r'C:\Users\Me\Desktop'}
+        history = [{'action':{'action':'open','target':'kladblok'},'result':{'result':'geopend'}}]
+        step = editor_save_step('open kladblok en schrijf een lijst en sla op mijn bureaublad op',frame,history)
+        self.assertEqual(step['keys'], ['CTRL','N'])

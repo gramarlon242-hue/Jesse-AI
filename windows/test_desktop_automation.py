@@ -11,10 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jesse.computer import automate, capture_primary_screen
 
 FIXTURE = r'''
-Add-Type -AssemblyName System.Windows.Forms
 [System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures', $false)
 [System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures.2', $false)
 [System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures.3', $false)
+Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Application]::EnableVisualStyles()
 [Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 $f = New-Object Windows.Forms.Form
@@ -48,7 +48,7 @@ def run():
         folder = Path(temporary)
         fixture = folder / 'fixture.ps1'
         fixture.write_text(FIXTURE, encoding='utf-8-sig')
-        process = subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-File', str(fixture)])
+        process = subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-STA', '-File', str(fixture)])
         try:
             deadline = time.monotonic() + 40
             while time.monotonic() < deadline:

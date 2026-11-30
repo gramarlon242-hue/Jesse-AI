@@ -3,6 +3,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName WindowsBase
+try {
+    [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly(
+        [Reflection.AssemblyName]::new('UIAutomationClientsideProviders'))
+} catch { Write-Verbose 'De client-side UIA-providers zijn niet beschikbaar; ingebouwde providers blijven actief.' }
 $inputData = $env:JESSE_UIA_REQUEST | ConvertFrom-Json
 if ($true) {
     Add-Type -TypeDefinition @'

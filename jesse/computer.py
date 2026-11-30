@@ -782,7 +782,7 @@ def automate(action):
     if not AUTOMATION_LOCK.acquire(blocking=False):
         raise ValueError("Jesse is nog bezig met een Windows-actie.")
     try:
-        response = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        response = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-MTA", "-Command", script],
                                   env={**os.environ, "JESSE_UIA_REQUEST": json.dumps(action, ensure_ascii=True)},
                                   timeout=18, check=True, capture_output=True, creationflags=NO_CONSOLE)
         result = json.loads(response.stdout.decode("utf-8-sig"))
