@@ -429,7 +429,7 @@ def single_command(prompt):
 # Split only at an explicit next instruction outside quoted text. Search terms,
 # titles and message bodies may themselves contain "en open ...".
 NEXT_COMMAND = (r"open|start|ga naar|zoek|google|maak|schrijf|stel|vertel|leg uit|vat|"
-                r"speel|toon|sluit|verwijder|zet|klik|stuur|verstuur|lees")
+                r"speel|toon|sluit|verwijder|zet|klik|typ|type|druk|scroll|wissel|selecteer|focus|sla|stuur|verstuur|verzend|lees")
 COMMAND_BOUNDARY = re.compile(
     rf'(?:\s+(?:en(?:\s+dan)?|en\s+daarna|daarna|vervolgens)\s+|[;\n]+\s*)(?=(?:{NEXT_COMMAND})\b)', re.I)
 

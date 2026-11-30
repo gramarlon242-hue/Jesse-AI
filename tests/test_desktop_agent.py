@@ -46,10 +46,22 @@ class DesktopLoop(TestCase):
 
     def test_done_needs_real_action_and_visible_evidence(self):
         with self.assertRaisesRegex(RuntimeError, 'niet zichtbaar'):
-            self.run_steps([{'action': 'done', 'summary': 'Klaar', 'evidence': 'Kladblok'}])
+            self.run_steps([{'action': 'done', 'summary': 'Klaar', 'evidence': 'Kladblok'}] * 3)
         with self.assertRaisesRegex(RuntimeError, 'niet zichtbaar'):
             self.run_steps([{'action': 'type', 'text': 'Hallo'},
-                            {'action': 'done', 'evidence': 'dit staat nergens'}])
+                            *([{'action': 'done', 'evidence': 'dit staat nergens'}] * 3)])
+
+    def test_premature_done_in_save_dialog_recovers_and_finishes(self):
+        steps = [{'action':'write','element':'1,2','text':'lijst.txt'},
+                 {'action':'done','summary':'Klaar','evidence':'Opslaan als'},
+                 {'action':'click','element':'1,2'},
+                 {'action':'done','summary':'Opgeslagen','evidence':'lijst.txt'}]
+        frames = [screen('Opslaan als',label='Bestandsnaam'), screen('Opslaan als',label='Opslaan'),
+                  screen('Opslaan als',label='Opslaan'), screen('lijst.txt - Kladblok')]
+        result, native, decide = self.run_steps(steps, frames, goal='sla een lijst op')
+        self.assertEqual(result, 'Opgeslagen')
+        self.assertEqual(native.call_count, 2)
+        self.assertTrue(any('opslagvenster' in str(call.args) for call in decide.call_args_list))
 
     def test_stop_after_deciding_prevents_action(self):
         check = Mock(side_effect=[None, None, Stopped()])
@@ -111,6 +123,8 @@ class DesktopValidation(TestCase):
         observed = screen(password=True)
         self.assertEqual(confirmation_reason({}, {'action': 'type'}, observed), 'een wachtwoord gebruiken')
         self.assertIsNone(confirmation_reason({}, {'action': 'keys', 'keys': ['CTRL', 'T']}, screen()))
+        self.assertTrue(confirmation_reason({}, {'action':'keys','keys':['ENTER']}, screen('Discord', label='Message')))
+        self.assertIsNone(confirmation_reason({}, {'action':'keys','keys':['ENTER']}, screen('Gmail', label='Berichttekst')))
 
     def test_literal_typing_does_not_allow_a_send_shortcut_or_other_button(self):
         for proposal in ({'action':'keys','keys':['ENTER']}, {'action':'keys','keys':['CTRL','A']},

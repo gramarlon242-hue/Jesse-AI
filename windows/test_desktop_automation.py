@@ -12,6 +12,11 @@ from jesse.computer import automate, capture_primary_screen
 
 FIXTURE = r'''
 Add-Type -AssemblyName System.Windows.Forms
+[System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures', $false)
+[System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures.2', $false)
+[System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures.3', $false)
+[Windows.Forms.Application]::EnableVisualStyles()
+[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Jesse Bedieningstest'
 $f.Width = 700; $f.Height = 500; $f.StartPosition = 'CenterScreen'; $f.KeyPreview = $true

@@ -365,3 +365,8 @@ CASES += [
     ('open Gmail en verstuur mijn concept', ('agent',)),
     ('open de winkel en betaal deze bestelling', ('agent',)),
 ]
+
+CASES += [
+    ('typ "Hallo" en druk op Enter', ('agent',)),
+    ('typ de woorden open youtube in het actieve veld', ('agent',)),
+]
