@@ -1,0 +1,73 @@
+# Every push to main with a higher version in jesse/__init__.py is tested, built, signed and rolled out.
+# Installed Jesse apps pick it up within fifteen minutes or right away with "Opnieuw starten".
+# Needs the repository secret JESSE_UPDATE_KEY: the Ed25519 private key (PEM) that signed earlier updates.
+name: Windows-update publiceren
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Tests
+        run: python -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Is deze versie nieuw?
+        id: version
+        run: python windows/release_check.py version --repo "$GITHUB_REPOSITORY"
+
+      - name: Sleutel controleren
+        if: steps.version.outputs.publish == 'true'
+        env:
+          JESSE_UPDATE_KEY: ${{ secrets.JESSE_UPDATE_KEY }}
+        run: |
+          if [ -z "$JESSE_UPDATE_KEY" ]; then
+            echo "::error::Het geheim JESSE_UPDATE_KEY ontbreekt. Zet de ondertekeningssleutel onder Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$JESSE_UPDATE_KEY" > "$RUNNER_TEMP/update-key.pem"
+          python windows/release_check.py key --key "$RUNNER_TEMP/update-key.pem"
+
+      - uses: actions/setup-go@v5
+        if: steps.version.outputs.publish == 'true'
+        with:
+          go-version-file: windows/go.mod
+          cache-dependency-path: windows/go.sum
+
+      - name: Windows-installer bouwen
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q nsis
+          python windows/build.py --output dist
+
+      - name: Publiceren en uitrollen
+        if: steps.version.outputs.publish == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          windows/publish_release.sh "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "${{ steps.version.outputs.version }}" dist "$RUNNER_TEMP/update-key.pem" \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}"
+
+      - name: Sleutel opruimen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/update-key.pem"

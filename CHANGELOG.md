@@ -2,6 +2,7 @@
 
 ## 0.7.9
 
+- Nieuwe versies worden automatisch gebouwd, ondertekend en uitgerold zodra ze in `main` staan. Je hoeft Jesse alleen opnieuw te starten.
 - Jesse begrijpt gewone zinnen veel beter. Hij is getest met 321 zinnen in drie examens, met en zonder taalmodel. Het derde examen was geschreven nadat het afstellen klaar was. Daarop haalde hij eerst 44 van 50 en na algemene verbeteringen 50 van 50, ook met het echte Qwen3.5-4B-model. De examens draaien voortaan mee met elke test.
 - Elke manier om ‘open’ te zeggen werkt: ‘doe youtube open’, ‘tiktok opendoen’, ‘toon me youtube’, ‘start roblox op’, ‘ik wil naar netflix’, ‘kan je me naar youtube brengen’, ‘netflix aanzetten’, ‘youtube!’ en ‘mag ik youtube’. Beleefdheidswoorden (‘aub’, ‘even’, ‘alsjeblieft’) en aanspreekvormen (‘hey jesse’, ‘allee’, ‘yo’) maken niet meer uit. Ook een typfout in ‘open’ (‘opne’) wordt herkend.
 - ‘de site van colruyt’, ‘de app van spotify’, ‘de youtube van mrbeast’, ‘mrbeast zn kanaal’ en ‘mijn downloads map’ openen de juiste bestemming. Muziek en video’s werken zonder het woord YouTube: ‘speel een liedje van Drake’, ‘zet muziek van Coldplay op’, ‘speel het nummer Blinding Lights’, ‘ik wil filmpjes van honden zien’.
