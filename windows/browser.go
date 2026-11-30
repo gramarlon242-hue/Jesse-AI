@@ -19,11 +19,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A separate Edge profile and process isolate web pages from Jesse's privileged UI.
-func openBrowser(address, account string) {
+// The explicit vault form uses a separate origin-bound WebView; generic opens use Chrome.
+func openAccountForm(address string) {
 	initial, err := browserURL(address)
-	if err != nil {
-		message("Gebruik een geldig HTTP- of HTTPS-adres.")
+	if err != nil || initial.Scheme != "https" {
+		message("Gebruik een geldig HTTPS-adres voor het account.")
 		return
 	}
 	runtime.LockOSThread()
@@ -32,17 +32,13 @@ func openBrowser(address, account string) {
 		return
 	}
 	host := edge.NewChromium()
-	isAccount := account == "account" || account == "fill-account"
-	host.DataPath = filepath.Join(local, "JesseAI", "browser-profile")
-	if isAccount {
-		origin := sha256.Sum256([]byte(strings.ToLower(initial.Host)))
-		host.DataPath = filepath.Join(local, "JesseAI", "account-browser", hex.EncodeToString(origin[:12]))
-	}
+	origin := sha256.Sum256([]byte(strings.ToLower(initial.Host)))
+	host.DataPath = filepath.Join(local, "JesseAI", "account-browser", hex.EncodeToString(origin[:12]))
 	host.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny)
 	kernel := windows.NewLazySystemDLL("kernel32.dll")
 	instance, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	name := windows.StringToUTF16Ptr("JesseAI.Browser")
-	title := windows.StringToUTF16Ptr("Jesse AI · Browser · " + initial.Host)
+	title := windows.StringToUTF16Ptr("Jesse AI · Inlogformulier · " + initial.Host)
 	ready := false
 	window := uintptr(0)
 	procedure := windows.NewCallback(func(hwnd, msg, wparam, lparam uintptr) uintptr {
@@ -66,7 +62,7 @@ func openBrowser(address, account string) {
 	window, _, _ = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)),
 		uintptr(unsafe.Pointer(title)), 0x00CF0000, 150, 120, 1100, 760, 0, 0, instance, 0)
 	if window == 0 || !host.Embed(window) {
-		message("De interactieve Jesse-browser vereist WebView2.")
+		message("Het inlogformulier vereist WebView2.")
 		return
 	}
 	defer user32.NewProc("DestroyWindow").Call(window)
@@ -89,13 +85,11 @@ func openBrowser(address, account string) {
 			reject(args)
 			return
 		}
-		if isAccount && (uri.Scheme != "https" || !strings.EqualFold(uri.Host, initial.Host)) {
+		if uri.Scheme != "https" || !strings.EqualFold(uri.Host, initial.Host) {
 			reject(args)
 		}
 	}
-	if account == "fill-account" && initial.Scheme == "https" {
-		host.NavigationCompletedCallback = accountFill(host, initial.Scheme+"://"+initial.Host)
-	}
+	host.NavigationCompletedCallback = accountFill(host, initial.Scheme+"://"+initial.Host)
 	host.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
 	host.Navigate(initial.String())
 	showWindow.Call(window, 5)

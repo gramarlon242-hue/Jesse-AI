@@ -5,7 +5,9 @@ package main
 import (
 	"bufio"
 	"io"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -21,6 +23,13 @@ const (
 	pointerChrome
 	pointerIdle
 )
+
+func linger(mode uintptr) time.Duration {
+	if mode == pointerChrome || mode == pointerLaunch {
+		return 3 * time.Second
+	}
+	return 1500 * time.Millisecond
+}
 
 var pointerGDI = windows.NewLazySystemDLL("gdi32.dll")
 var foregroundWindow = user32.NewProc("GetForegroundWindow")
@@ -41,14 +50,43 @@ func pointerMonitor(p point) windows.Rect {
 	return info.monitor
 }
 
-func launchPoint(mode, foreground uintptr) (point, bool) {
+// Chromium-based browsers share a window class. Check the owner before pointing at Chrome.
+type chromeWindowOwner struct {
+	pid    uint32
+	chrome bool
+}
+
+func (owner *chromeWindowOwner) matches(hwnd uintptr) bool {
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), &pid); err != nil || pid == 0 {
+		return false
+	}
+	if pid != owner.pid {
+		owner.pid, owner.chrome = 0, false
+		process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+		if err != nil {
+			return false
+		}
+		defer windows.CloseHandle(process)
+		var image [1024]uint16
+		size := uint32(len(image))
+		if windows.QueryFullProcessImageName(process, 0, &image[0], &size) != nil {
+			return false
+		}
+		owner.pid = pid
+		owner.chrome = strings.EqualFold(filepath.Base(windows.UTF16ToString(image[:size])), "chrome.exe")
+	}
+	return owner.chrome
+}
+
+func launchPoint(mode, foreground uintptr, owner *chromeWindowOwner) (point, bool) {
 	if foreground == 0 {
 		return point{}, false
 	}
 	var name [256]uint16
 	user32.NewProc("GetClassNameW").Call(foreground, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
 	class := windows.UTF16ToString(name[:])
-	if mode == pointerChrome && class != "Chrome_WidgetWin_1" {
+	if mode == pointerChrome && (class != "Chrome_WidgetWin_1" || !owner.matches(foreground)) {
 		return point{}, false
 	}
 	if class == pointerClass || class == "Shell_TrayWnd" || class == "Progman" || class == "WorkerW" ||
@@ -58,6 +96,10 @@ func launchPoint(mode, foreground uintptr) (point, bool) {
 	var r windows.Rect
 	if ok, _, _ := windowRect.Call(foreground, uintptr(unsafe.Pointer(&r))); ok == 0 || r.Right-r.Left < 48 || r.Bottom-r.Top < 40 {
 		return point{}, false
+	}
+	if mode == pointerChrome {
+		// Point into the browser toolbar, including in a restored or second-monitor window.
+		return point{r.Left + (r.Right-r.Left)/3, r.Top + min((r.Bottom-r.Top)/4, 64)}, true
 	}
 	return point{r.Left + min((r.Right-r.Left)/3, 120), r.Top + min((r.Bottom-r.Top)/4, 64)}, true
 }
@@ -109,7 +151,9 @@ func runDesktopPointer(input io.Reader) {
 	var until time.Time
 	var position point
 	var visible, targeted bool
-	var width, height int32 = 76, 36
+	const baseWidth, baseHeight = 95, 45
+	var width, height int32 = baseWidth, baseHeight
+	var owner chromeWindowOwner
 	hide := func(hwnd uintptr) {
 		user32.NewProc("KillTimer").Call(hwnd, 1)
 		showWindow.Call(hwnd, 0)
@@ -128,10 +172,10 @@ func runDesktopPointer(input io.Reader) {
 		dest := point{mouse.X + 10, mouse.Y + 12}
 		if mode == pointerLaunch || mode == pointerChrome {
 			foreground, _, _ := foregroundWindow.Call()
-			if p, ok := launchPoint(mode, foreground); ok {
+			if p, ok := launchPoint(mode, foreground, &owner); ok {
 				dest = p
 				if !targeted && !until.IsZero() {
-					until = now.Add(1500 * time.Millisecond)
+					until = now.Add(linger(mode))
 				}
 				targeted = true
 			}
@@ -166,7 +210,7 @@ func runDesktopPointer(input io.Reader) {
 			return 3 // MA_NOACTIVATE
 		case 0x02e0: // WM_DPICHANGED
 			n := int32(w & 0xffff)
-			width, height = (76*n+48)/96, (36*n+48)/96
+			width, height = (baseWidth*n+48)/96, (baseHeight*n+48)/96
 			user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
 			return 0
 		case pointerCommand:
@@ -175,20 +219,23 @@ func runDesktopPointer(input io.Reader) {
 				hide(hwnd)
 			case pointerIdle:
 				if mode != pointerHide {
-					duration := 1500 * time.Millisecond
+					duration := linger(mode)
 					if mode != pointerFollow && !targeted {
-						duration = 4 * time.Second
+						duration = 15 * time.Second
 					}
 					until = time.Now().Add(duration)
 				}
 			default:
-				mode, until, targeted = w, time.Time{}, false
+				mode, until, targeted, visible = w, time.Time{}, false, false
+				owner = chromeWindowOwner{}
 				update(hwnd)
 				user32.NewProc("SetTimer").Call(hwnd, 1, 20, 0)
 			}
 			return 0
 		case 0x0113:
-			update(hwnd)
+			if mode != pointerHide {
+				update(hwnd)
+			}
 			return 0 // WM_TIMER
 		case 0x0002:
 			user32.NewProc("PostQuitMessage").Call(0)
@@ -204,7 +251,7 @@ func runDesktopPointer(input io.Reader) {
 	}
 	defer user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(class)), instance)
 	const styles = 0x08000000 | 0x00080000 | 0x80 | 0x20 | 0x8 // NOACTIVATE, LAYERED, TOOLWINDOW, TRANSPARENT, TOPMOST
-	hwnd, _, _ := user32.NewProc("CreateWindowExW").Call(styles, uintptr(unsafe.Pointer(class)), 0, 0x80000000, 0, 0, 76, 36, 0, 0, instance, 0)
+	hwnd, _, _ := user32.NewProc("CreateWindowExW").Call(styles, uintptr(unsafe.Pointer(class)), 0, 0x80000000, 0, 0, baseWidth, baseHeight, 0, 0, instance, 0)
 	if hwnd == 0 {
 		return
 	}

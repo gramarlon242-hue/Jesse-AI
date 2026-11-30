@@ -45,6 +45,20 @@ func TestDesktopPointerInWindowsSession(t *testing.T) {
 	wait(func() bool { hwnd = findDesktopWindow(pointerClass, nil); return hwnd != 0 })
 	visible := func() bool { value, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd); return value != 0 }
 	foreground, _, _ := foregroundWindow.Call()
+	var owner chromeWindowOwner
+	if owner.matches(hwnd) {
+		t.Fatal("Jesse's own window was identified as Google Chrome")
+	}
+	if _, activeChrome := launchPoint(pointerChrome, foreground, &owner); !activeChrome {
+		io.WriteString(commands, "chrome\nidle\n")
+		wait(visible)
+		time.Sleep(4500 * time.Millisecond)
+		if !visible() {
+			t.Fatal("cursor disappeared before a slow browser could open")
+		}
+		io.WriteString(commands, "hide\n")
+		wait(func() bool { return !visible() })
+	}
 	io.WriteString(commands, "follow\n")
 	wait(visible)
 	var rect windows.Rect

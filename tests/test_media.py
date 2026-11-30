@@ -43,13 +43,22 @@ class WindowsCommands(unittest.TestCase):
         path = Path("chrome.exe")
         with patch("jesse.chrome.chrome_path", return_value=path), patch("jesse.chrome.subprocess.Popen") as launch:
             open_chrome("https://www.roblox.com/")
-            self.assertEqual(launch.call_args.args[0], ["chrome.exe", "https://www.roblox.com/"])
+            self.assertEqual(launch.call_args.args[0], ["chrome.exe", "--no-first-run", "https://www.roblox.com/"])
             with self.assertRaises(ValueError):
                 open_chrome("file:///C:/Windows")
             self.assertEqual(launch.call_count, 1)
         with patch("jesse.chrome.chrome_path", return_value=None):
             with self.assertRaisesRegex(ValueError, "Google Chrome"):
                 open_chrome("https://www.roblox.com/")
+
+    def test_chrome_retries_in_a_restricted_windows_job(self):
+        with patch("jesse.chrome.chrome_path", return_value=Path("chrome.exe")), \
+                patch("subprocess.CREATE_BREAKAWAY_FROM_JOB", 1, create=True), \
+                patch("subprocess.Popen", side_effect=[PermissionError(), Mock()]) as launch:
+            open_chrome("https://drive.google.com/")
+        self.assertEqual([call.args[0] for call in launch.call_args_list],
+                         [["chrome.exe", "--no-first-run", "https://drive.google.com/"]] * 2)
+        self.assertNotIn("creationflags", launch.call_args.kwargs)
 
     def test_roblox_is_opened_by_windows_without_model_inference(self):
         with patch("jesse.computer.open_chrome") as start:
@@ -62,7 +71,8 @@ class WindowsCommands(unittest.TestCase):
     def test_compound_roblox_command_selects_the_exact_experience(self):
         action = parse_command("ga naar roblox en speel steal a creature")
         self.assertEqual(action, ("roblox_game", "Steal a Creature", "107203649927250"))
-        self.assertEqual(parse_command("open steal a creature op roblox"), action)
+        self.assertEqual(parse_command("open steal a creature op roblox"),
+                         ("website", "Steal a Creature", "https://www.roblox.com/games/107203649927250"))
         self.assertEqual(parse_command('Speel "Steal a Creature" op Roblox!'), action)
         with patch("jesse.computer.os.startfile", create=True) as start:
             result, _ = perform(action, None)

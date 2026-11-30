@@ -327,8 +327,7 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "install":
                 self.server.app_installs.start(body.get("id"))
             else:
-                with self.server.pointer.during("launch"):
-                    open_app(self.server.store, body.get("id"), action)
+                open_app(self.server.store, body.get("id"), action, pointer=self.server.pointer)
         elif path == "/api/computer" and self.server.desktop:
             follow = body.get("action") in ("click", "write") and body.get("cursor") is True
             with self.server.pointer.during("follow" if follow else None):
@@ -429,21 +428,16 @@ class Handler(BaseHTTPRequestHandler):
                     open_chrome(account["url"])
             elif action == "fill":
                 if not self.server.launcher:
-                    raise ValueError("De Jesse-browser is niet beschikbaar.")
-                fill = action == "fill"
-                if fill and not self.server.store.query("SELECT account FROM account_permissions WHERE account=?",
-                                                        int(body["id"])):
+                    raise ValueError("Het beveiligde inlogformulier is niet beschikbaar.")
+                if not self.server.store.query("SELECT account FROM account_permissions WHERE account=?", int(body["id"])):
                     raise ValueError("Voor dit account is automatisch invullen niet toegestaan.")
-                mode = "fill-account" if fill else "account"
-                process = subprocess.Popen([self.server.launcher, "--browse", account["url"], mode],
-                                           stdin=subprocess.PIPE if fill else subprocess.DEVNULL,
-                                           creationflags=NO_CONSOLE)
-                if fill:
-                    data = json.dumps({"username": account["username"],
-                                       "password": crypt(account["secret"], False).decode("utf-8")},
-                                     ensure_ascii=False).encode()
-                    with process.stdin:
-                        process.stdin.write(data)
+                process = subprocess.Popen([self.server.launcher, "--browse", account["url"], "fill-account"],
+                                           stdin=subprocess.PIPE, creationflags=NO_CONSOLE)
+                data = json.dumps({"username": account["username"],
+                                   "password": crypt(account["secret"], False).decode("utf-8")},
+                                  ensure_ascii=False).encode()
+                with process.stdin:
+                    process.stdin.write(data)
             elif action == "username":
                 put_on_clipboard(account["username"])
             elif action == "password":
@@ -593,7 +587,13 @@ def main():
 
                 threading.Thread(target=wait_for_parent, daemon=True).start()
             if not args.no_open:
-                threading.Thread(target=webbrowser.open, args=(app.origin,), daemon=True).start()
+                if os.name == "nt":
+                    try:
+                        open_chrome(app.origin)
+                    except ValueError as exc:
+                        print(str(exc), file=sys.stderr)
+                else:
+                    threading.Thread(target=webbrowser.open, args=(app.origin,), daemon=True).start()
             app.serve_forever()
     except KeyboardInterrupt:
         pass

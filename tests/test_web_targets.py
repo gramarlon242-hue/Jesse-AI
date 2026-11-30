@@ -63,10 +63,8 @@ class NamedDestinations(TestCase):
                 self.assertIn("Google Agenda", say("die van Google"))
                 self.assertIn("Google Drive", say("open drvie"))
                 self.assertIn("Google Drive", say("ja graag"))
-                self.assertIn("zoeken", say("open Mijn Studieportaal"))
-                self.assertIn("zoekresultaten", say("ja"))
-                say("open Mijn Studieportaal")
-                say("https://example.com/AbC")
+                self.assertIn("zoekresultaten", say("open Mijn Studieportaal"))
+                say("open https://example.com/AbC")
                 say("open google dirve")
                 self.assertIn("niets geopend", say("laat maar"))
                 save_address(app.store, "appflowy", "https://example.com/eigen")
@@ -77,6 +75,20 @@ class NamedDestinations(TestCase):
                     "https://www.google.com/search?q=Mijn+Studieportaal", "https://example.com/AbC", "https://example.com/eigen",
                 ])
             app.models.candidates.assert_not_called()
+
+    def test_web_opens_use_chrome_regardless_of_default_browser(self):
+        with patch("jesse.computer.installed_shortcut") as shortcut:
+            for prompt in ("open drive in Edge", "open Firefox en ga naar drive", "open drive in mijn browser"):
+                with self.subTest(prompt=prompt):
+                    self.assertEqual(parse_command(prompt), ("website", "Google Drive", "https://drive.google.com/"))
+            for prompt in ("open mijn browser", "start Firefox", "open Microsoft Edge", "open Google Chrome"):
+                with self.subTest(prompt=prompt):
+                    self.assertEqual(parse_command(prompt), ("website", "Google", "https://www.google.com/"))
+            shortcut.assert_not_called()
+        with patch("jesse.computer.installed_shortcut", return_value=None):
+            self.assertEqual(parse_command("open Cinema Noord")[2], "https://www.google.com/search?q=Cinema+Noord")
+        self.assertEqual(parse_command("open AppFlowy")[0], "app_web")
+        self.assertEqual(parse_command("open de app AppFlowy")[0], "app")
 
     def test_questions_are_scoped_to_chat_and_submission_order(self):
         with TemporaryDirectory() as folder:

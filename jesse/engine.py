@@ -445,7 +445,7 @@ class Engine:
                 with self.pointer.during(pointer_mode(kind)):
                     if kind == "app":
                         try:
-                            open_app(self.store, value)
+                            open_app(self.store, value, pointer=self.pointer)
                         except ValueError as exc:
                             raise RuntimeError(str(exc)) from exc
                         result = f"Ik heb {label} geopend."

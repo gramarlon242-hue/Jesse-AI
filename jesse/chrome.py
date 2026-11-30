@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -34,9 +35,25 @@ def open_chrome(address):
     executable = chrome_path()
     if executable is None:
         raise ValueError("Google Chrome is niet geïnstalleerd of kan niet worden gevonden.")
-    command = [str(executable), address]
+    command = [str(executable), "--no-first-run", address]
+    flags = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    streams = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        subprocess.Popen(command, creationflags=getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            subprocess.Popen(command, creationflags=flags, **streams)
+        except PermissionError:
+            if not flags:
+                raise
+            # Some Windows jobs forbid breakaway but allow starting Chrome in the current job.
+            subprocess.Popen(command, **streams)
     except OSError as exc:
         raise ValueError("Windows kon Google Chrome niet openen.") from exc
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("Geef het webadres dat je in Chrome wilt openen.")
+    try:
+        open_chrome(sys.argv[1])
+    except ValueError as exc:
+        sys.exit(str(exc))

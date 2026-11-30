@@ -211,8 +211,8 @@ const windowsWorkspace = (() => {
       const row = element("div", undefined, "row");
       const actions = element("div", undefined, "button-row");
       const action = (name) => api("/api/account-action", "POST", {id: account.id, action: name});
-      actions.append(button("Website openen", () => action("open")));
-      if (account.can_fill) actions.append(button("Inlogformulier invullen", () => action("fill")));
+      actions.append(button("Openen in Chrome", () => action("open")));
+      if (account.can_fill) actions.append(button("Invullen in Jesse-venster", () => action("fill")));
       actions.append(button(account.can_fill ? "Invulrecht intrekken" : "Invullen toestaan", async () => {
         await api("/api/account-permission", "POST", {id: account.id, enabled: !account.can_fill});
         await vault();

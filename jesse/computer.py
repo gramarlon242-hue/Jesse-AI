@@ -35,12 +35,14 @@ FOLDERS = {
 ROBLOX_GAMES = {"steal a creature": ("Steal a Creature", "107203649927250")}
 ROBLOX_SEARCH_TITLES = {"create a creature": "Create a Creature"}
 AUTOMATION_LOCK = threading.Lock()
+BROWSER = (r"(?:google chrome|chrome|microsoft edge|edge|mozilla firefox|firefox|brave|"
+           r"opera(?: gx)?|safari|vivaldi|(?:standaard)?browser)")
 
 
 def browser_reference(prompt):
     match = re.fullmatch(
         r"(open|zoek)\s+(?:het|die|dat|deze)(?:\s+(?:site|website|pagina|spel))?"
-        r"\s+(?:op|in)\s+(?:google(?:\s+chrome)?|chrome)[.!?]?", prompt.strip(), re.I,
+        rf"\s+(?:op|via|in)\s+(?:(?:de|mijn) )?(?:google|{BROWSER})[.!?]?", prompt.strip(), re.I,
     )
     return match[1].lower() if match else None
 
@@ -126,7 +128,7 @@ def parse_command(prompt):
     go = re.fullmatch(r"(?:(?:kan|kun|wil|zou) (?:je|jij) )?(?:even )?naar (.+?) gaan[.!?]?", text, re.I)
     if go:
         text = "ga naar " + go[1]
-    browser_suffix = re.compile(r"\s+(?:op|via|in|met) (?:google(?: chrome)?|chrome|(?:de |mijn )?browser)[.?!]?$", re.I)
+    browser_suffix = re.compile(rf"\s+(?:op|via|in|met) (?:(?:de|mijn) )?(?:google|{BROWSER})[.?!]?$", re.I)
     browser = browser_suffix.search(text)
     if browser:
         text = text[:browser.start()].strip()
@@ -147,7 +149,13 @@ def parse_command(prompt):
         text, re.I,
     ):
         return "capture", "Hoofdscherm", None
+    browser_first = re.fullmatch(rf"(?:open|start) (?:de |mijn )?{BROWSER} en (?:ga naar|open|bezoek) (.+)", text, re.I)
+    if browser_first:
+        browser = True
+        text = "open " + browser_first[1]
     if game := roblox_command(text):
+        if game[0] == "roblox_game" and (browser or not re.search(r"\b(?:speel|start)\b", text, re.I)):
+            return "website", game[1], f"https://www.roblox.com/games/{game[2]}"
         return game
     target_text = re.fullmatch(r"(?:(?:graag|please) )?(?:open|start|ga naar|surf naar|go to|breng (?:me|mij) naar)\s+(.+)", text, re.I)
     if not target_text:
@@ -172,13 +180,17 @@ def parse_command(prompt):
         if name in FOLDERS:
             return "folder", *FOLDERS[name]
         return "open_path", "Map", target
+    if re.fullmatch(BROWSER, name):
+        return named_site("google")
     if name in PROGRAMS and not web_only:
         return "program", *PROGRAMS[name]
     if name in FOLDERS and not web_only:
         return "folder", *FOLDERS[name]
     if name in ALIASES:
         key = ALIASES[name]
-        return ("app_web" if web_only else "app"), APPS[key].name, key
+        integration = APPS[key]
+        via_web = web_only or (integration.desktop and integration.web and not local_app)
+        return ("app_web" if via_web else "app"), integration.name, key
     if local_app and not web_only:
         match = installed_shortcut(name, SITE_NAMES.get(name_key(name)))
         if match:
@@ -204,7 +216,7 @@ def parse_command(prompt):
     if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[a-zA-Z]{2,24}(?:/[^\s<>\\\x00-\x1f]*)?", target):
         return "website", target, "https://" + target
     if re.fullmatch(r"[\w .&()+-]{1,100}", name):
-        if not web_only and (shortcut := installed_shortcut(name, supplied_name)):
+        if not web_only and text.casefold().startswith("start ") and (shortcut := installed_shortcut(name, supplied_name)):
             return shortcut
         if suggestion := named_site(name, suggest=True):
             return suggestion
@@ -213,7 +225,7 @@ def parse_command(prompt):
     if text.casefold().startswith("start ") and not local_app and not web_only:
         return None
     if not re.search(r"[:/\\]", target):
-        return "unknown_target", supplied_name, None
+        return google_search(supplied_name)
     return None
 
 

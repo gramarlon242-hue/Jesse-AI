@@ -2,6 +2,7 @@
 
 import os
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -121,26 +122,30 @@ def web_address(store, key):
     raise ValueError(f"Voor {app.name} kent Jesse alleen de Windows-app.")
 
 
-def open_app(store, key, action="open"):
+def open_app(store, key, action="open", *, pointer=None):
     if not isinstance(key, str) or key not in APPS:
         raise ValueError("Onbekende app.")
     app = APPS[key]
     try:
         if action in ("guide", "source"):
-            open_chrome(getattr(app, action))
-            return
-        if action != "open":
-            raise ValueError("Onbekende appactie.")
-        address = configured(store, key)
-        if address:
-            open_chrome(app_address(address))
-        elif app.desktop and (shortcut := shortcuts().get(key)):
-            os.startfile(str(shortcut))
-        elif app.web:
-            open_chrome(app.web)
-        elif app.desktop:
-            raise ValueError(f"Installeer {app.name} via Apps. Jesse opent de app zodra deze in het Startmenu staat.")
+            address = getattr(app, action)
+        elif action == "open":
+            address = configured(store, key)
+            if address:
+                address = app_address(address)
+            elif app.desktop and (shortcut := shortcuts().get(key)):
+                with pointer.during("launch") if pointer else nullcontext():
+                    os.startfile(str(shortcut))
+                return
+            elif app.web:
+                address = app.web
+            elif app.desktop:
+                raise ValueError(f"Installeer {app.name} via Apps. Jesse opent de app zodra deze in het Startmenu staat.")
+            else:
+                raise ValueError(f"Voeg onder Apps het webadres van je {app.name}-server toe.")
         else:
-            raise ValueError(f"Voeg onder Apps het webadres van je {app.name}-server toe.")
+            raise ValueError("Onbekende appactie.")
+        with pointer.during("chrome") if pointer else nullcontext():
+            open_chrome(address)
     except OSError as exc:
         raise ValueError(f"Windows kon {app.name} niet openen.") from exc

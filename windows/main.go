@@ -57,7 +57,22 @@ func main() {
 		return
 	}
 	if len(os.Args) == 4 && os.Args[1] == "--browse" {
-		openBrowser(os.Args[2], os.Args[3])
+		if os.Args[3] == "fill-account" {
+			openAccountForm(os.Args[2])
+		} else if _, err := browserURL(os.Args[2]); err != nil {
+			message("Gebruik een geldig HTTP- of HTTPS-adres.")
+		} else {
+			self, err := os.Executable()
+			if err == nil {
+				python := filepath.Join(filepath.Dir(self), "runtime", "python.exe")
+				command := exec.Command(python, "-m", "jesse.chrome", os.Args[2])
+				command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+				err = command.Run()
+			}
+			if err != nil {
+				message("Jesse kon Google Chrome niet openen. Controleer of Chrome is geïnstalleerd.")
+			}
+		}
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--run-plugin" {

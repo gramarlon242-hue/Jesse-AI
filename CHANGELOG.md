@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.7.7
+
+- Webopdrachten uit Chat openen Google Chrome. ‘Open mijn browser’ opent Google en bij ‘open’ met een onbekende naam zoekt Jesse meteen op Google. Een lokale app kun je kiezen met ‘open de app’ en de naam uit het Startmenu.
+- De grotere Jesse-cursor wijst de Chrome-werkbalk aan en herkent het proces achter een Chrome-venster. Hij wacht maximaal vijftien seconden op een trage browserstart en blijft na het aanwijzen ongeveer drie seconden zichtbaar.
+- Ook de Windows-startoptie voor de broncode opent de werkruimte in Chrome. De wachtwoordkluis heeft aparte knoppen om een website in Chrome te openen en om een inlogformulier in Jesse in te vullen.
+
 ## 0.7.6
 
 - Korte namen als ‘drive’, ‘docs’ en ‘maps’ openen de bijbehorende dienst rechtstreeks in Chrome. Deze opdrachten werken ook tijdens het laden van het taalmodel.
