@@ -10,36 +10,43 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from jesse.computer import automate, capture_primary_screen
 
+# WPF exposes real UI Automation providers (Edit with Value, Button with Invoke), like ordinary apps.
+# A WinForms window hosted by PowerShell exposes only bare panes on the runner, which tests nothing.
 FIXTURE = r'''
-Add-Type -AssemblyName System.Windows.Forms
-[System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures', $false)
-[System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures.2', $false)
-[System.AppContext]::SetSwitch('Switch.UseLegacyAccessibilityFeatures.3', $false)
-[Windows.Forms.Application]::EnableVisualStyles()
-[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
-$f = New-Object Windows.Forms.Form
-$f.Text = 'Jesse Bedieningstest'
-$f.Width = 700; $f.Height = 500; $f.StartPosition = 'CenterScreen'; $f.KeyPreview = $true
-$p = New-Object Windows.Forms.Panel
-$p.Dock = 'Fill'; $p.AutoScroll = $true
-$f.Controls.Add($p)
-$edit = New-Object Windows.Forms.TextBox
-$edit.AccessibleName = 'Editor'; $edit.Multiline = $true; $edit.SetBounds(20,20,550,120)
-$p.Controls.Add($edit)
-$status = New-Object Windows.Forms.Label
-$status.Text = 'Gereed'; $status.SetBounds(20,260,400,30)
-$p.Controls.Add($status)
-$b = New-Object Windows.Forms.Button
-$b.Text = 'Klaar'; $b.SetBounds(20,180,120,40)
-$b.Add_Click({ $status.Text = 'Geklikt' })
-$p.Controls.Add($b)
-$f.Add_KeyDown({ if ($_.Control -and $_.KeyCode -eq 'T') { $status.Text = 'Ctrl+T gezien'; $_.Handled = $true } })
-for ($i=0; $i -lt 12; $i++) {
- $extra = New-Object Windows.Forms.Button
- $extra.Text = "Extra $i"; $extra.SetBounds(20,(350 + $i*90),150,50); $p.Controls.Add($extra)
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+$window = New-Object Windows.Window
+$window.Title = 'Jesse Bedieningstest'
+$window.Width = 700; $window.Height = 500; $window.WindowStartupLocation = 'CenterScreen'
+$scroll = New-Object Windows.Controls.ScrollViewer
+$scroll.VerticalScrollBarVisibility = 'Auto'
+$panel = New-Object Windows.Controls.StackPanel
+$scroll.Content = $panel
+$window.Content = $scroll
+$edit = New-Object Windows.Controls.TextBox
+$edit.AcceptsReturn = $true; $edit.Height = 120; $edit.Margin = '20'
+[Windows.Automation.AutomationProperties]::SetName($edit, 'Editor')
+$panel.Children.Add($edit) | Out-Null
+$button = New-Object Windows.Controls.Button
+$button.Content = 'Klaar'; $button.Width = 120; $button.Height = 40; $button.HorizontalAlignment = 'Left'; $button.Margin = '20,0,0,0'
+$panel.Children.Add($button) | Out-Null
+$status = New-Object Windows.Controls.TextBlock
+$status.Text = 'Gereed'; $status.Margin = '20'
+$panel.Children.Add($status) | Out-Null
+$button.Add_Click({ $status.Text = 'Geklikt' })
+$window.Add_KeyDown({
+  if (([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control) -and $_.Key -eq 'T') {
+    $status.Text = 'Ctrl+T gezien'; $_.Handled = $true
+  }
+})
+for ($i = 0; $i -lt 12; $i++) {
+  $extra = New-Object Windows.Controls.Button
+  $extra.Content = "Extra $i"; $extra.Width = 150; $extra.Height = 50; $extra.HorizontalAlignment = 'Left'; $extra.Margin = '20,20,0,20'
+  $panel.Children.Add($extra) | Out-Null
 }
-$f.Add_Shown({ $edit.Focus() })
-[Windows.Forms.Application]::Run($f)
+$window.Add_ContentRendered({ $edit.Focus() | Out-Null })
+$window.ShowDialog() | Out-Null
 '''
 
 
@@ -80,7 +87,7 @@ def run():
         folder = Path(temporary)
         fixture = folder / 'fixture.ps1'
         fixture.write_text(FIXTURE, encoding='utf-8-sig')
-        process = subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-File', str(fixture)])
+        process = subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-STA', '-File', str(fixture)])
         try:
             deadline = time.monotonic() + 40
             while time.monotonic() < deadline:
