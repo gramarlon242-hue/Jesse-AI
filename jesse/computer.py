@@ -9,7 +9,7 @@ import threading
 import zlib
 from ctypes import wintypes
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .apps import ALIASES, APPS
 from .chrome import open_chrome
@@ -51,7 +51,7 @@ def browser_reference(prompt):
 def browser_destination(action):
     if action:
         kind, label, value = action
-        if kind in ("website", "web_search", "roblox_search", "youtube_search", "lucky"):
+        if kind in ("website", "compose", "web_search", "roblox_search", "youtube_search", "lucky"):
             return label, value
         if kind == "roblox_game":
             return label, f"https://www.roblox.com/games/{value}"
@@ -72,7 +72,7 @@ def lookup(name):
     Only name-like text qualifies; a whole sentence ("wie is X? kan je iets openen") goes to the chat instead.
     """
     name = name.strip(' "“”‘’.,!?')
-    if (not name or "?" in name or re.fullmatch(NOT_PLACES, name, re.I) or len(name.split()) > 6 or
+    if (command_parts(name) or not name or "?" in name or re.fullmatch(NOT_PLACES, name, re.I) or len(name.split()) > 6 or
             re.search(r"\b(?:wie|wat|waarom|hoe|wanneer|welke|kan|kun|wil|je|jij|ik|iets|who|what|why|how)\b", name, re.I)):
         return None
     return "lookup", name, None
@@ -154,7 +154,7 @@ def tidy(prompt):
     return re.sub(r"\s+([.!?]+)$", r"\1", text)
 
 
-def parse_command(prompt):
+def single_command(prompt):
     text = tidy(prompt)
     if re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
         return None
@@ -382,8 +382,103 @@ def parse_command(prompt):
     return None
 
 
+# Split only at an explicit next instruction outside quoted text. Search terms,
+# titles and message bodies may themselves contain "en open ...".
+NEXT_COMMAND = (r"open|start|ga naar|zoek|google|maak|schrijf|stel|vertel|leg uit|vat|"
+                r"speel|toon|sluit|verwijder|zet|klik|stuur|verstuur|lees")
+COMMAND_BOUNDARY = re.compile(
+    r'(?P<quoted>"[^"]*"|“[^”]*”|‘[^’]*’)'
+    rf'|(?P<boundary>\s+(?:en(?:\s+dan)?|en\s+daarna|daarna|vervolgens)\s+|[;\n]+\s*)(?=(?:{NEXT_COMMAND})\b)', re.I)
+
+
+def command_parts(prompt):
+    start, parts = 0, []
+    for match in COMMAND_BOUNDARY.finditer(prompt):
+        if match.group("boundary"):
+            parts.append(prompt[start:match.start()].strip(" ,"))
+            start = match.end()
+    return [*parts, prompt[start:].strip()] if parts else []
+
+
+def mail_command(prompt, service):
+    if not re.fullmatch(r"(?:https://)?mail\.google\.com(?:/.*)?", service, re.I):
+        return None
+    if re.match(r"^open\b", prompt, re.I) and not re.search(r"\bnieuw(?:e)?\b", prompt, re.I):
+        return None
+    if not re.match(r"^(?:maak|schrijf|stel|open)\s+(?:(?:nu|dan|even)\s+)?(?:een |nieuw |nieuwe |een nieuwe? )?"
+                    r"(?:e[- ]?mail|mail|bericht|concept)\b", prompt, re.I):
+        return None
+    if re.fullmatch(r"(?:maak|schrijf|stel|open)\s+(?:een )?(?:e[- ]?mail|mail|bericht|concept)\s+(?:op\s+)?niet[.!?]?", prompt, re.I):
+        return None
+    fields = {"view": "cm", "fs": "1"}
+    header = re.split(r"\bmet (?:de )?(?:tekst|inhoud)\b", prompt, maxsplit=1, flags=re.I)[0]
+    recipient_header = re.split(r"\b(?:met )?onderwerp\b", header, maxsplit=1, flags=re.I)[0]
+    recipient = re.search(r"\baan\s+([\w.+-]+@[\w.-]+\.[a-z]{2,})\b", recipient_header, re.I)
+    if recipient:
+        fields["to"] = recipient[1]
+    subject = re.search(r'(?:met )?onderwerp\s*[:=]?\s*["“]([^"”]+)["”]', header, re.I)
+    if subject:
+        fields["su"] = subject[1]
+    # Only explicitly quoted text is copied verbatim into the draft.
+    body = re.search(r'(?:met (?:de )?tekst|met (?:de )?inhoud)\s*[:=]?\s*["“](.*)["”]\s*[.!?]?$', prompt, re.I | re.S)
+    if body:
+        fields["body"] = body[1]
+    return "compose", prompt, "https://mail.google.com/mail/u/0/?" + urlencode(fields)
+
+
+def parse_command(prompt):
+    parts = command_parts(prompt)
+    if not parts:
+        return single_command(prompt)
+    first = single_command(parts[0])
+    # A question, quotation or story must never become a desktop plan.
+    if not first or first[0] in ("help", "unknown_target", "choose_site", "missing_app"):
+        return None
+    # Preserve the existing combined commands for YouTube, Roblox and Chrome.
+    combined = single_command(prompt)
+    if len(parts) == 2 and combined and combined[0] in ("youtube_search", "roblox_game", "roblox_search"):
+        return combined
+    if len(parts) == 2 and re.fullmatch(rf"(?:open|start)\s+(?:de |mijn )?{BROWSER}", tidy(parts[0]), re.I):
+        return single_command(parts[1])
+    actions = [first]
+    destination = browser_destination(first)
+    for part in parts[1:]:
+        email = mail_command(part, destination[1]) if destination else None
+        if not email and re.search(r"\b(?:niet|geen)\b", part, re.I):
+            # Keep negated instructions in the plan as a skipped step.
+            actions.append(("skip", part, None))
+            continue
+        if email:
+            if actions[-1] == first and len(actions) == 1:
+                actions.clear()  # The compose address opens Gmail and the new message together.
+            actions.append(email)
+            destination = (email[1], email[2])
+            continue
+        if destination and "youtube.com" in (urlsplit(destination[1]).hostname or "") and re.match(r"^zoek\s", part, re.I):
+            action = single_command("open youtube en " + part)
+        else:
+            action = single_command(part)
+        if action:
+            actions.append(action)
+            if found := browser_destination(action):
+                destination = found
+        elif re.match(r"^(?:maak|genereer|ontwerp|schrijf|vertel|leg uit|vat|spreek)\b", part, re.I):
+            actions.append(("request", part, None))
+        else:
+            actions.append(("clarify_task", part, None))
+    return "sequence", "Opdrachten uitvoeren", actions
+
+
 def perform(action, target, *, check=lambda: None):
     kind, label, value = action
+    if kind == "compose":
+        check()
+        open_chrome(value)
+        fields = parse_qs(urlsplit(value).query)
+        missing = [question for key, question in (("to", "de ontvanger"), ("su", "het onderwerp"), ("body", "de berichttekst"))
+                   if not fields.get(key)]
+        detail = " Wat wil je invullen voor " + ", ".join(missing) + "?" if missing else " Je kunt het concept nu controleren."
+        return "Ik heb in Gmail een nieuw bericht klaargezet." + detail, None
     if kind == "help":
         return ("Best veel! 😄\n\n"
                 "- **Openen:** websites, apps, games, YouTube-kanalen en mappen. Probeer ‘open MrBeast’ of ‘zet Netflix aan’.\n"

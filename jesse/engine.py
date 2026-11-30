@@ -7,10 +7,11 @@ import time
 import uuid
 from collections import deque
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .apps import open_app, web_address
 from .calculator import calculate
-from .computer import browser_destination, browser_reference, google_search, parse_command, perform, youtube_search
+from .computer import browser_destination, browser_reference, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
 from .resolve import RESOLVER, resolve
@@ -562,6 +563,8 @@ class Engine:
                         computer_action = google_search(previous[0]) if reference == "zoek" else ("website", *previous)
                 else:
                     computer_action = parse_command(prompt)
+                    if not computer_action and (previous := recent_browser_destination(self.store, conversation)):
+                        computer_action = mail_command(prompt, previous[1])
                 if ((not computer_action or computer_action[0] == "unknown_target") and
                         indirect_desktop_request(prompt) and (candidates := self.planner(job))):
                     try:
@@ -594,34 +597,7 @@ class Engine:
                              if plain and not computer_action and not calculation else None)
             if computer_action:
                 self.store.write("UPDATE tasks SET tool='computer' WHERE id=?", task)
-                kind, label, value = computer_action
-                if kind == "app_web":
-                    try:
-                        address = web_address(self.store, value)
-                    except ValueError as exc:
-                        raise RuntimeError(str(exc)) from exc
-                    computer_action = ("website", label, address)
-                    kind, label, value = computer_action
-                action = ("Bestemming verduidelijken" if kind in ("choose_site", "unknown_target", "missing_app", "dismiss") else
-                          "Screenshot maken" if kind == "capture" else
-                          "Computeracties uitleggen" if kind == "help" else f"{label} openen")
-                event("step", {"text": action, "stage": 4})
-                check()
-                with self.pointer.during(pointer_mode(kind)):
-                    if kind == "app":
-                        try:
-                            open_app(self.store, value, pointer=self.pointer)
-                        except ValueError as exc:
-                            raise RuntimeError(str(exc)) from exc
-                        result = f"Ik heb {label} geopend."
-                    else:
-                        result, artifact = perform(computer_action, self.folder / f"{task}.png", check=check)
-                if kind in ("choose_site", "unknown_target"):
-                    event("open-question", {"target": label, "options": value or []})
-                if destination := browser_destination(computer_action):
-                    browser_label, address = destination
-                    event("browser-context", {"label": browser_label, "url": address})
-                event("step", {"text": "Computeropdracht afgerond", "stage": 5})
+                result, artifact = self.desktop_plan(job, computer_action, event)
             elif repeat:
                 result = "Welke website of welk programma wil je dat ik open?"
             elif reference:
@@ -762,29 +738,7 @@ class Engine:
                     if source and source.get("url"):
                         result += f"\n\nBron: [Wikipedia – {source['title']}]({source['url']})"
             if tool:
-                check()
-                meta = TOOLS[tool]
-                self.store.write("UPDATE tasks SET tool=? WHERE id=?", tool, task)
-                if self.computer:
-                    event("progress", {"text": meta["button"] + "…"})
-                else:
-                    event("navigate", {"view": tool, "text": f"{meta['label']} openen", "stage": 2})
-                    event("fill", {"view": tool, "input": content, "text": f"{meta['field']} invullen", "stage": 3})
-                    event("execute", {"view": tool, "text": meta["button"], "stage": 4})
-                artifact = execute(
-                    tool, content, task, self.folder, check, job["mode"], kind=doc_format, upload=attachment,
-                    resources=self.resources, step=lambda text: event("step", {"text": text, "stage": 4}),
-                    progress=lambda text: event("progress", {"text": text}),
-                ).name
-                check()
-                result = say(tool)
-                if tool == "transcript":
-                    result = "Transcriptie:\n\n" + (self.folder / artifact).read_text(encoding="utf-8")[:12000]
-                event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
-                if tool == "images" and job["tool"] is None:
-                    result += self.review_image(job, prompt, artifact, event)
-                if not self.computer:
-                    event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
+                result, artifact = self.create_asset(job, tool, content, attachment, doc_format, event)
             check()
             state = "done"
         except Stopped:
@@ -812,6 +766,157 @@ class Engine:
                     self.store.status(task, state, error)
                 self.active.pop(task, None)
                 self.condition.notify_all()
+
+    def create_asset(self, job, tool, content, attachment, doc_format, event, *, artifact_id=None):
+        task, prompt = job["id"], job["prompt"]
+        check = lambda: self.check(job)
+        check()
+        meta = TOOLS[tool]
+        self.store.write("UPDATE tasks SET tool=? WHERE id=?", tool, task)
+        if self.computer:
+            event("progress", {"text": meta["button"] + "…"})
+        else:
+            event("navigate", {"view": tool, "text": f"{meta['label']} openen", "stage": 2})
+            event("fill", {"view": tool, "input": content, "text": f"{meta['field']} invullen", "stage": 3})
+            event("execute", {"view": tool, "text": meta["button"], "stage": 4})
+        artifact = execute(
+            tool, content, artifact_id or task, self.folder, check, job["mode"], kind=doc_format, upload=attachment,
+            resources=self.resources, step=lambda text: event("step", {"text": text, "stage": 4}),
+            progress=lambda text: event("progress", {"text": text}),
+        ).name
+        check()
+        result = say(tool)
+        if tool == "transcript":
+            result = "Transcriptie:\n\n" + (self.folder / artifact).read_text(encoding="utf-8")[:12000]
+        event("step", {"text": "Bestand gevalideerd en opgeslagen", "stage": 5})
+        if tool == "images" and job["tool"] is None:
+            result += self.review_image(job, prompt, artifact, event)
+        if not self.computer:
+            event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
+        return result, artifact
+
+    def desktop_plan(self, job, action, event):
+        if action[0] != "sequence":
+            return self.desktop_step(job, action, event)
+        results, artifact = [], None
+        steps = action[2]
+        try:
+            for number, step in enumerate(steps, 1):
+                self.check(job)
+                kind, label, value = step
+                event("progress", {"text": f"Stap {number} van {len(steps)} · {label}"})
+                if kind == "skip":
+                    results.append(f"Overgeslagen zoals gevraagd: {label}.")
+                    continue
+                if kind == "clarify_task":
+                    results.append(f"Voor de volgende stap heb ik verduidelijking nodig: wat wil je precies doen met ‘{label}’?")
+                    break
+                requested_tool = explicit_tool(label) if kind == "request" else None
+                if kind == "request" and requested_tool:
+                    content = literal_input(requested_tool, label)
+                    if not content and requested_tool in PREPARE:
+                        candidates = self.models.candidates(job["mode"])
+                        if not candidates:
+                            results.append("Het lokale taalmodel is nog niet beschikbaar om deze stap voor te bereiden.")
+                            break
+                        content = self.infer(job, candidates, [
+                            {"role": "system", "content": PREPARE[requested_tool]},
+                            {"role": "user", "content": label},
+                        ], publish=False)[:12000]
+                    result, created = self.create_asset(job, requested_tool, content or label, None,
+                                                        job.get("kind") or format_for(label), event,
+                                                        artifact_id=uuid.uuid4().hex)
+                    self.store.write("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'assistant','',?)",
+                                     job["conversation"], created)
+                    results.append(result)
+                    continue
+                if kind == "request" and not re.match(r"^(?:schrijf|vertel|leg uit|vat)\b", label, re.I):
+                    results.append(f"Wat wil je precies doen met ‘{label}’?")
+                    break
+                if kind == "request":
+                    candidates = self.models.candidates(job["mode"])
+                    if not candidates:
+                        results.append("Het lokale taalmodel is nog niet beschikbaar om de tekst te schrijven.")
+                        break
+                    history = self.store.query(
+                        "SELECT role,text AS content FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 14",
+                        job["conversation"])
+                    result = self.infer(job, candidates, [
+                        {"role": "system", "content": PERSONALITY +
+                         " Schrijf nu alleen het gevraagde antwoord op de huidige deelopdracht. "
+                         "Voer geen computeracties uit. Reeds uitgevoerde stappen: " + "\n".join(results)},
+                        *reversed(history), {"role": "user", "content": label},
+                    ], publish=False)
+                    results.append(result)
+                    continue
+                if kind == "lookup":
+                    event("progress", {"text": f"‘{label}’ opzoeken…"})
+                    step = resolve(self.store, label, ask=lambda wanted: self.ask_destination(job, wanted))
+                result, created = self.desktop_step(job, step, event,
+                                                    artifact_id=uuid.uuid4().hex if kind == "capture" else None)
+                results.append(result)
+                if created:
+                    self.store.write("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'assistant','',?)",
+                                     job["conversation"], created)
+                if "geannuleerd" in result.casefold():
+                    break
+                if step[0] in ("choose_site", "unknown_target", "missing_app", "dismiss"):
+                    break  # Resolve the current question before dependent steps can run.
+        except (OSError, RuntimeError) as exc:
+            completed = " ".join(results)
+            raise RuntimeError(f"{completed} Stap {number} kon niet worden voltooid: {exc}") from exc
+        return "\n\n".join(results), artifact
+
+    def desktop_step(self, job, computer_action, event, *, artifact_id=None):
+        task = job["id"]
+        check = lambda: self.check(job)
+        artifact = None
+        kind, label, value = computer_action
+        if kind == "compose":
+            fields = parse_qs(urlsplit(value).query)
+            if "body" not in fields and re.search(r"\b(?:over|waarin|dat|om te|zeg|vertel)\b", label, re.I):
+                candidates = self.models.candidates(job["mode"])
+                if candidates:
+                    history = self.store.query(
+                        "SELECT role,text AS content FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 14",
+                        job["conversation"])
+                    body = self.infer(job, candidates, [
+                        {"role": "system", "content": PERSONALITY +
+                         " Schrijf uitsluitend de gevraagde e-mailtekst. Gebruik de gesprekcontext. "
+                         "Verzin geen persoonlijke gegevens en claim geen verzending."},
+                        *reversed(history), {"role": "user", "content": label},
+                    ], publish=False)
+                    fields["body"] = [body[:12000]]
+                    value = "https://mail.google.com/mail/u/0/?" + urlencode(fields, doseq=True)
+                    computer_action = (kind, label, value)
+        if kind == "app_web":
+            try:
+                address = web_address(self.store, value)
+            except ValueError as exc:
+                raise RuntimeError(str(exc)) from exc
+            computer_action = ("website", label, address)
+            kind, label, value = computer_action
+        action = ("Bestemming verduidelijken" if kind in ("choose_site", "unknown_target", "missing_app", "dismiss") else
+                  "Screenshot maken" if kind == "capture" else
+                  "Computeracties uitleggen" if kind == "help" else f"{label} openen")
+        event("step", {"text": action, "stage": 4})
+        check()
+        with self.pointer.during(pointer_mode(kind)):
+            if kind == "app":
+                try:
+                    open_app(self.store, value, pointer=self.pointer)
+                except ValueError as exc:
+                    raise RuntimeError(str(exc)) from exc
+                result = f"Ik heb {label} geopend."
+            else:
+                result, artifact = perform(computer_action, self.folder / f"{artifact_id or task}.png", check=check)
+        if kind in ("choose_site", "unknown_target"):
+            event("open-question", {"target": label, "options": value or []})
+        if destination := browser_destination(computer_action):
+            browser_label, address = destination
+            event("browser-context", {"label": browser_label, "url": address})
+        event("step", {"text": "Computeropdracht afgerond", "stage": 5})
+        return result, artifact
 
     def review_image(self, job, prompt, artifact, event):
         candidates = self.models.candidates(job["mode"], vision=True)
