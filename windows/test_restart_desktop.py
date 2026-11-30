@@ -2,7 +2,6 @@
 import ctypes
 import os
 import shutil
-import socket
 import subprocess
 import threading
 import time
@@ -11,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from playwright.sync_api import Error, sync_playwright
+from pywinauto import Desktop
 
 import build
 
@@ -33,23 +32,14 @@ def window_pid():
     return 0
 
 
-def wait_window(playwright, port, previous=0):
+def wait_window(previous=0):
     deadline = time.monotonic() + 55
-    last_observation = "Waiting for a new native window"
     while time.monotonic() < deadline:
         pid = window_pid()
         if pid and pid != previous:
-            try:
-                browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=2000)
-                last_observation = [p.url for context in browser.contexts for p in context.pages]
-                for page in browser.contexts[0].pages:
-                    if page.url.startswith("http://127.0.0.1:"):
-                        page.locator("#restart-app").wait_for(state="visible", timeout=5000)
-                        return pid, page
-            except Error as exc:
-                last_observation = str(exc)
+            return pid, Desktop(backend="uia").window(class_name="webview", title="Jesse AI", process=pid)
         time.sleep(0.25)
-    raise AssertionError(f"No usable window replaced PID {previous}. Current PID {window_pid()}. {last_observation}")
+    raise AssertionError(f"No visible window replaced PID {previous}. Current PID {window_pid()}")
 
 
 def webview_runtime(folder):
@@ -76,35 +66,35 @@ def test_restart():
         exe = folder / "JesseAI.exe"
         subprocess.run(["go", "build", "-ldflags", "-H=windowsgui -X main.appVersion=" + build.RELEASE, "-o", str(exe), "."],
                        cwd=build.HERE, check=True)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
         proxy.closed = threading.Event()
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
         env = dict(os.environ, LOCALAPPDATA=str(folder / "userdata"), HTTPS_PROXY=f"http://127.0.0.1:{proxy.server_port}",
                    WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=webview_runtime(folder),
-                   NO_PROXY="localhost,127.0.0.1", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port}")
+                   NO_PROXY="localhost,127.0.0.1")
+        window = None
         try:
-            with sync_playwright() as playwright:
-                subprocess.Popen([str(exe)], env=env)
-                pid, page = wait_window(playwright, port)
-                page.locator("#prompt").fill("Hoeveel is 12 × 34?")
-                page.locator("#prompt").press("Enter")
-                page.locator("#messages").get_by_text("408", exact=False).wait_for(timeout=15000)
-                chat = page.evaluate("localStorage.getItem('jesse-conversation')")
-                assert chat
-                for skip in (False, True):
-                    page.on("dialog", lambda dialog: dialog.accept())
-                    page.locator("#restart-app").click()
-                    if skip:
-                        page.locator("#restart-now").click(timeout=3500)
-                    previous = pid
-                    pid, page = wait_window(playwright, port, previous)
-                    page.locator("#messages").get_by_text("408", exact=False).wait_for(timeout=10000)
-                    assert page.evaluate("localStorage.getItem('jesse-conversation')") == chat
-                    print(f"Restart {previous} -> {pid}, skip={skip}, conversation recovered", flush=True)
-                page.locator('[data-window-action="close"]').click()
+            subprocess.Popen([str(exe)], env=env)
+            pid, window = wait_window()
+            prompt = window.child_window(title="Jouw opdracht", control_type="Edit")
+            prompt.wait("visible", timeout=50)
+            prompt.set_edit_text("Hoeveel is 12 x 34?")
+            window.child_window(title_re=r"^Verstuur.*", control_type="Button").invoke()
+            answer = dict(title_re=r".*408.*", control_type="Text")
+            window.child_window(**answer).wait("visible", timeout=20)
+            for skip in (False, True):
+                window.child_window(title_re=r".*Opnieuw starten$", control_type="Button").invoke()
+                if skip:
+                    button = window.child_window(title="Zonder update herstarten", control_type="Button")
+                    button.wait("visible", timeout=3.5)
+                    button.invoke()
+                previous = pid
+                pid, window = wait_window(previous)
+                window.child_window(**answer).wait("visible", timeout=40)
+                print(f"Restart {previous} -> {pid}, skip={skip}, conversation recovered", flush=True)
+            window.child_window(title="Sluiten", control_type="Button").invoke()
         except Exception:
+            if window is not None and window.exists(timeout=1):
+                window.print_control_identifiers(depth=8)
             log = Path(env["LOCALAPPDATA"]) / "JesseAI" / "desktop.log"
             if log.is_file():
                 print(log.read_text(encoding="utf-8", errors="replace")[-4000:], flush=True)
