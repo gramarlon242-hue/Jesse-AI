@@ -122,6 +122,18 @@ class DocumentReader(TestCase):
 
 
 class DocumentChat(TestCase):
+    def test_long_source_scope_is_shown_even_if_the_model_omits_it(self):
+        with TemporaryDirectory() as folder, App(0, Path(folder), None) as app:
+            app.models.candidates = Mock(return_value=[{'name': 'test'}])
+            app.models.stream = Mock(return_value=iter(['De code is ZEBRA-42.']))
+            source = ('Algemene projectinformatie.\n' * 300 + 'De toegangscode is ZEBRA-42.').encode()
+            task = app.engine.submit('long-source', 'Wat is de toegangscode?', None, 'auto',
+                                     read_attachment(upload(source, 'txt', 'Lang.txt')))
+            wait_task(app, task)
+            answer = app.store.query("SELECT text FROM messages WHERE role='assistant' ORDER BY id DESC LIMIT 1")[0]['text']
+            self.assertTrue(answer.endswith('Bron: geselecteerde fragmenten uit Lang.txt.'), answer)
+            app.models.stream.assert_called_once()
+
     def test_opening_and_metadata_use_no_language_model_or_desktop_action(self):
         with TemporaryDirectory() as folder, App(0, Path(folder), None) as app:
             app.engine.computer = True

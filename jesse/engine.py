@@ -644,6 +644,7 @@ class Engine:
             self.store.event(task, kind, data)
 
         artifact = None
+        source_partial = False
         result = None
         error = "De taak kon niet worden voltooid."
         state, tool = "failed", None
@@ -834,6 +835,8 @@ class Engine:
                     history = [*reversed(keep), history[-1]]
                 if document:
                     source_limit = {'fast': 3200, 'auto': 4800, 'balanced': 6500, 'quality': 9000}[job['mode']]
+                    source_partial = bool(not document.get('unread') and (document.get('truncated') or
+                        sum(len(s['label']) + len(s['text']) + 3 for s in document['sections']) - 2 > source_limit))
                     history.insert(0, {'role': 'user', 'content': document_input.context(document, prompt, limit=source_limit)})
                 elif attachment and attachment["type"] != "text/plain":
                     history[-1]["images"] = [image_context(attachment["data"])]
@@ -945,6 +948,8 @@ class Engine:
                                 raise
                     if not result:
                         result = self.infer(job, candidates, messages)
+                    if source_partial:
+                        result += '\n\nBron: geselecteerde fragmenten uit ' + document['name'] + '.'
                     if source and source.get("url"):
                         result += f"\n\nBron: [Wikipedia – {source['title']}]({source['url']})"
             if tool:
