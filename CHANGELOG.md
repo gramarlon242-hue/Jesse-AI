@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.7.16
+
+- Jesse opent apps en games op je pc in plaats van de website. Bij ‘open spotify’, ‘start discord’ of ‘open whatsapp’ start de geïnstalleerde app. Fortnite en andere Epic-games starten via de Epic Games Launcher, en Steam-games via Steam. Staat een bekend spel nog niet op je pc, dan opent Jesse de launcher om het te installeren. Hij kijkt daarvoor in het Startmenu en in de bibliotheken van Epic Games en Steam. Zeg je ‘in chrome’, ‘website’ of ‘online’, dan opent hij de website. Algemene woorden als ‘mail’ blijven vragen welke dienst je bedoelt.
+- Langere taken op je scherm werken. Bij ‘open gmail en lees mijn laatste mail’ of ‘open outlook en check of ik een mail van jan heb’ opent Jesse eerst zelf Gmail of Outlook. Daarna klikt hij de juiste mail aan, leest de tekst en vat die in de chat samen. Het antwoord is gebaseerd op de gelezen tekst, niet op een gok. Bij ‘laatste’ of ‘nieuwste’ wijst Jesse het model op de bovenste rij.
+- Nieuwe leesactie: Jesse kan de tekst van een geopende pagina, e-mail of document lezen.
+- ‘Lees mijn laatste mail’ zonder dienst gebruikt wat je Jesse geleerd hebt (‘met mail bedoel ik Gmail’) of vraagt welke dienst je bedoelt.
+- In het activiteitenpaneel zegt Jesse eerst hoe hij je vraag begrepen heeft, bijvoorbeeld ‘Ik begrijp: Spotify starten als app op je pc.’
+- Getest op een echte Windows-runner: Chrome toont een nagebouwde inbox, Jesse klikt de mail aan en leest de tekst. De lijst met geïnstalleerde apps (137 op de runner) vindt Kladblok en start die. Met het echte Qwen3.5-4B-model lukten drie mailtaken in een nagebootste Gmail en Outlook.
+
 ## 0.7.15
 
 - Jesse onthoudt persoonlijke woordbetekenissen: ‘met huiswerk bedoel ik Google Docs’ laat een volgende opdracht ‘open huiswerk’ de juiste site openen. Dit werkt ook met beleefde verzoeken en met afzonderlijke stappen in een samengestelde opdracht. Een betekenis onthouden voert zelf geen computeractie uit.

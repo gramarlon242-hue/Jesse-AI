@@ -42,7 +42,7 @@ class OpensTheAppNotTheWebsite(TestCase):
     def test_fortnite_goes_through_epic(self):
         self.assertEqual(decide("ik wil fortnite spelen", APPS + [FORTNITE])[2], FORTNITE.target)
         missing = decide("open fortnite")  # Epic is installed, Fortnite is not
-        self.assertEqual(missing[:2], ("launcher", "fortnite"))
+        self.assertEqual(missing[:2], ("launcher", "Fortnite"))
         self.assertEqual(missing[2], "shell:AppsFolder\\Epic!Launcher")
         self.assertEqual(decide("open fortnite", [])[0], "website")  # nothing installed: the website
 

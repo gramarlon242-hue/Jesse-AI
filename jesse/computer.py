@@ -98,7 +98,7 @@ def prefer_installed(action, prompt, entries=None):
     if entry and (kind is not None or entry.kind == "game" or not re.match(r"^speel\b", tidy(prompt), re.I)):
         return "launch", entry.name, entry.launch
     if launcher := installed.launcher_for(spoken, entries):
-        return "launcher", spoken, launcher.launch
+        return "launcher", spoken[:1].upper() + spoken[1:], launcher.launch
     return action
 
 
