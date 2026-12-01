@@ -34,7 +34,11 @@ class Store:
                     kind TEXT NOT NULL, value TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS tasks_by_conversation ON tasks(conversation);
+                CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages(conversation,id);
                 CREATE INDEX IF NOT EXISTS events_by_task_kind ON events(task,kind);
+                CREATE TABLE IF NOT EXISTS document_inputs(
+                    artifact TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT
+                );
                 CREATE TABLE IF NOT EXISTS notes(
                     id INTEGER PRIMARY KEY, text TEXT NOT NULL, updated TEXT NOT NULL
                 );
@@ -103,7 +107,7 @@ class Store:
     def status(self, task, state, detail=None):
         self.write("UPDATE tasks SET state=?,detail=?,updated=? WHERE id=?", state, detail, now(), task)
 
-    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None, image=None):
+    def submit(self, task, conversation, prompt, tool, *, project=None, schedule=None, image=None, document_name=None):
         stamp = now()
         with self.connect() as db:
             if schedule:
@@ -118,6 +122,8 @@ class Store:
             )
             db.execute("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'user',?,?)",
                        (conversation, prompt, image))
+            if document_name:
+                db.execute('INSERT INTO document_inputs(artifact,name) VALUES(?,?)', (image, document_name))
             db.execute(
                 "INSERT INTO tasks(id,conversation,prompt,tool,state,created,updated) VALUES(?,?,?,?,'queued',?,?)",
                 (task, conversation, prompt, tool, stamp, stamp),
@@ -142,5 +148,6 @@ class Store:
                 "SELECT artifact FROM tasks WHERE conversation=? AND artifact IS NOT NULL UNION "
                 "SELECT artifact FROM messages WHERE conversation=? AND artifact IS NOT NULL", (conversation, conversation),
             )]
+            db.executemany('DELETE FROM document_inputs WHERE artifact=?', ((name,) for name in artifacts))
             db.execute("DELETE FROM conversations WHERE id=?", (conversation,))
         return artifacts

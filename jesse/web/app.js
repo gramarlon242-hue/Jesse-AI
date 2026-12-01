@@ -269,22 +269,50 @@ function scrollChat() {
   target.scrollTop = target.scrollHeight;
 }
 
-function download(name, url) {
-  const link = element("a", "Download " + name.split(".").pop().toUpperCase());
+function download(name, url, originalName) {
+  const link = element("a", originalName || "Download " + name.split(".").pop().toUpperCase());
   link.href = url;
-  link.download = "jesse-" + name;
+  link.download = originalName || "jesse-" + name;
   return link;
 }
 
-function artifact(name) {
+function artifact(name, originalName) {
   const wrap = element("div", undefined, "artifact");
-  if (!artifactUrls.has(name)) {
-    artifactUrls.set(name, api("/api/file/" + name).then(URL.createObjectURL).catch((error) => {
-      artifactUrls.delete(name);
-      throw error;
-    }));
+  function fileUrl() {
+    if (!artifactUrls.has(name)) {
+      artifactUrls.set(name, api("/api/file/" + name).then(URL.createObjectURL).catch((error) => {
+        artifactUrls.delete(name);
+        throw error;
+      }));
+    }
+    return artifactUrls.get(name);
   }
-  artifactUrls.get(name).then((url) => {
+  // Large documents are fetched only on demand; rendering history must not download every PDF again.
+  if (!/\.(png|jpg|wav|mp4)$/.test(name)) {
+    const save = download(name, '#', originalName);
+    save.addEventListener('click', async (event) => {
+      event.preventDefault();
+      try {
+        const url = await fileUrl();
+        download(name, url, originalName).click();
+      } catch (error) { showError(error); }
+    });
+    wrap.append(save);
+    if (name.endsWith('.pdf')) {
+      const show = button('PDF bekijken', async () => {
+        show.disabled = true;
+        try {
+          const preview = element('iframe', undefined, 'document-preview');
+          preview.title = originalName || 'PDF bekijken';
+          preview.src = await fileUrl();
+          show.replaceWith(preview);
+        } catch (error) { show.disabled = false; showError(error); }
+      });
+      wrap.append(show);
+    }
+    return wrap;
+  }
+  fileUrl().then((url) => {
     if (/\.(?:png|jpg)$/.test(name)) {
       const image = element("img");
       image.alt = name.includes("-input.") ? "Jouw foto" : "Afbeelding van Jesse";
@@ -301,7 +329,7 @@ function artifact(name) {
       video.src = url;
       wrap.append(video);
     }
-    wrap.append(download(name, url));
+    wrap.append(download(name, url, originalName));
   }).catch((error) => { wrap.textContent = error.message; });
   return wrap;
 }
@@ -322,7 +350,7 @@ function message(row) {
   inner.append(element("strong", row.role === "user" ? "Jij" : "Jesse"),
     element("p", row.text, "content"));
   if (row.role === "assistant") formatAnswer(inner.querySelector(".content"), row.text || "");
-  if (row.artifact) inner.append(artifact(row.artifact));
+  if (row.artifact) inner.append(artifact(row.artifact, row.attachment_name));
   block.append(mark, inner);
   return block;
 }
@@ -659,7 +687,8 @@ async function submitTask(prompt, tool = null, options = {}) {
     });
     if (state.conversation === conversation) {
       localStorage.setItem("jesse-conversation", conversation);
-      state.history.push({role: "user", text: data.prompt, artifact: data.image});
+      state.history.push({role: "user", text: data.prompt, artifact: data.file || data.image,
+        attachment_name: data.attachment_name});
       state.watch = null;
       renderMessages();
       if (!tool) {
@@ -689,16 +718,22 @@ function clearAttachment() {
 
 async function encodeAttachment(file) {
   if (!file) return null;
-  const extensions = {txt: "text/plain", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  const extensions = {txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json",
+    html: "text/html", log: "text/plain", pdf: "application/pdf",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
     wav: "audio/wav", m4a: "audio/mp4", mp3: "audio/mpeg", mp4: "video/mp4",
     ogg: "audio/ogg", flac: "audio/flac", webm: "video/webm"};
   const type = extensions[file.name.split(".").pop().toLowerCase()] || file.type;
   const media = /^(audio|video)\//.test(type);
-  if (!media && !["text/plain", "image/png", "image/jpeg"].includes(type)) {
-    throw new Error("Gebruik TXT, PNG, JPEG, WAV, MP3, MP4, M4A, OGG, FLAC of WEBM.");
+  const document = /\.(pdf|docx|xlsx|pptx|txt|md|csv|json|html|log)$/i.test(file.name);
+  if (!media && !document && !["image/png", "image/jpeg"].includes(type)) {
+    throw new Error("Gebruik PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), tekst, een foto of audio/video.");
   }
-  if (file.size > (type === "text/plain" ? 12000 : (media ? 20 : 6) * 1024 * 1024)) {
-    throw new Error("Dit bestand is te groot.");
+  if (file.size > (media || document ? 20 : 6) * 1024 * 1024) {
+    throw new Error(document ? "Documenten mogen maximaal 20 MB zijn." : "Dit bestand is te groot.");
   }
   const encoded = await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -706,7 +741,7 @@ async function encodeAttachment(file) {
     reader.onload = () => resolve(reader.result.split(",")[1]);
     reader.readAsDataURL(file);
   });
-  return {type, data: encoded};
+  return {type, name: file.name, data: encoded};
 }
 
 async function attach(file) {
@@ -720,7 +755,7 @@ async function attach(file) {
   state.attachmentPreview = null;
   state.attachment = upload;
   const image = upload.type.startsWith("image/");
-  $("#prompt").required = !image;
+  $("#prompt").required = !(image || /\.(pdf|docx|xlsx|pptx|txt|md|csv|json|html|log)$/i.test(file.name));
   const line = $("#attachment-name");
   line.hidden = false;
   line.replaceChildren(document.createTextNode(file.name + " "), button("Verwijderen", clearAttachment));
@@ -789,7 +824,12 @@ $("#prompt").addEventListener("keydown", (event) => {
 $("#chat-form").addEventListener("dragover", (event) => event.preventDefault());
 $("#chat-form").addEventListener("drop", (event) => {
   event.preventDefault();
-  void attach(event.dataTransfer.files[0]).catch(showError);
+  const file = event.dataTransfer.files[0];
+  if (!file) return;
+  const selection = new DataTransfer();
+  selection.items.add(file);
+  $("#attachment").files = selection.files;
+  void attach(file).catch(showError);
 });
 $("#attachment").addEventListener("change", (event) => void attach(event.target.files[0]).catch(showError));
 $("#emergency").addEventListener("click", () => void control(null, "stop").catch(showError));

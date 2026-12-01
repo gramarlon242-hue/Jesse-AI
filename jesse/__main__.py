@@ -30,7 +30,8 @@ from . import __version__
 from .desktop_pointer import DesktopPointer
 from .desktop_setup import DesktopSetup, automatic_vulkan
 from .documents import FORMATS
-from .engine import Engine, attachment_image
+from .engine import Engine, attachment_image, attachment_file
+from .document_input import MIMES as DOCUMENT_MIMES, MAX_BYTES, upload_info
 from .memory import notes_search
 from .providers import Models, NO_CONSOLE, hardware
 from .resources import Resources
@@ -41,9 +42,9 @@ from .workspace import BACKUP, Workspace
 
 
 WEB = Path(__file__).with_name("web")
-MEDIA = {**FORMATS, "png": "image/png", "jpg": "image/jpeg", "wav": "audio/wav", "mp4": "video/mp4",
+MEDIA = {**FORMATS, **DOCUMENT_MIMES, "png": "image/png", "jpg": "image/jpeg", "wav": "audio/wav", "mp4": "video/mp4",
          "zip": "application/zip", "txt": "text/plain; charset=utf-8"}
-ARTIFACT = re.compile(r"[0-9a-f]{32}(?:\.(" + "|".join(MEDIA) + r")|-input\.(?:png|jpg))")
+ARTIFACT = re.compile(r"[0-9a-f]{32}(?:\.(" + "|".join(MEDIA) + r")|-input\.(?:png|jpg|" + '|'.join(DOCUMENT_MIMES) + r"))")
 
 
 class DataDirectoryInUse(OSError):
@@ -129,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         csp = (
             "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; "
             "img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; "
-            "frame-ancestors 'none'; form-action 'self'"
+            "frame-src 'self' blob:; frame-ancestors 'none'; form-action 'self'"
         )
         self.send_header("Content-Security-Policy", csp)
         if attachment:
@@ -190,7 +191,9 @@ class Handler(BaseHTTPRequestHandler):
                 "conversations": store.query("SELECT c.*,p.project FROM conversations c "
                                              "LEFT JOIN project_chats p ON p.conversation=c.id ORDER BY c.updated DESC"),
                 "tasks": store.query("SELECT * FROM tasks ORDER BY rowid DESC LIMIT 80"),
-                "files": store.query("SELECT prompt,artifact FROM tasks WHERE artifact IS NOT NULL ORDER BY rowid DESC"),
+                "files": store.query("SELECT COALESCE(d.name,m.text) AS prompt,m.artifact FROM messages m "
+                                     "LEFT JOIN document_inputs d ON d.artifact=m.artifact "
+                                     "WHERE m.artifact IS NOT NULL ORDER BY m.id DESC"),
                 "notes": store.query("SELECT * FROM notes ORDER BY updated DESC, id DESC"),
                 "tools": TOOLS,
                 "desktop_setup": self.server.setup.status() if self.server.setup else None,
@@ -224,7 +227,9 @@ class Handler(BaseHTTPRequestHandler):
             data = self.server.setup.status()
         elif path == "/api/history":
             conversation = key(query["id"][0])
-            data = store.query("SELECT role,text,artifact FROM messages WHERE conversation=? ORDER BY id", conversation)
+            data = store.query("SELECT m.role,m.text,m.artifact,d.name AS attachment_name FROM messages m "
+                               "LEFT JOIN document_inputs d ON d.artifact=m.artifact "
+                               "WHERE m.conversation=? ORDER BY m.id", conversation)
         elif path == "/api/activity":
             task = key(query["id"][0])
             result = store.query("SELECT * FROM tasks WHERE id=?", task)
@@ -295,6 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             raw_prompt = body.get("prompt")
             if not tool and attachment_image("", upload) and isinstance(raw_prompt, str) and not raw_prompt.strip():
                 raw_prompt = "Wat zie je op deze foto?"
+            if not tool and upload and upload.get('document') and isinstance(raw_prompt, str) and not raw_prompt.strip():
+                raw_prompt = 'Vat dit document samen en noem de belangrijkste punten.'
             prompt = clean(raw_prompt, 12000)
             if upload and tool and not (
                 tool in ("transcript", "workflow") and upload.get("demuxer")
@@ -309,7 +316,8 @@ class Handler(BaseHTTPRequestHandler):
                                         or not self.server.store.query("SELECT id FROM projects WHERE id=?", project)):
                 raise ValueError("Dit project is niet meer beschikbaar.")
             task = engine.submit(conversation, prompt, tool, mode, upload, kind, project)
-            self.send(202, {"id": task, "image": attachment_image(task, upload), "prompt": prompt})
+            self.send(202, {"id": task, "image": attachment_image(task, upload), "file": attachment_file(task, upload),
+                            "attachment_name": upload.get('name') if upload else None, "prompt": prompt})
             return
         if path == "/api/control":
             task = body.get("id")
@@ -516,6 +524,11 @@ def read_attachment(value):
         raise ValueError("Ongeldige bijlage.")
     mime = value.get("type")
     data = base64.b64decode(value["data"], validate=True)
+    name, kind = upload_info(value)
+    if kind:
+        if len(data) > MAX_BYTES:
+            raise ValueError('Documenten mogen maximaal 20 MB zijn.')
+        return {'type': DOCUMENT_MIMES[kind], 'data': data, 'name': name, 'document': kind}
     demuxer = media_format(data, mime)
     if demuxer:
         if len(data) > 20 * 1024 * 1024:

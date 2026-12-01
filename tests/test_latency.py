@@ -33,6 +33,32 @@ def wait_task(app, task, expected='done'):
 
 
 class FastAnswers(TestCase):
+    def test_generic_ability_and_habit_questions_do_not_start_the_desktop_planner(self):
+        from jesse.engine import indirect_desktop_request, planned_desktop_action
+        for prompt in ('speel jij ook fortnite?', 'kun jij games spelen?', 'kun je ook pdfs lezen?',
+                       'kan jij bestanden openen?', 'gebruik jij vaak Gmail?'):
+            self.assertFalse(indirect_desktop_request(prompt), prompt)
+            self.assertIsNone(planned_desktop_action(prompt, json.dumps(
+                {'action': 'open', 'target': 'fortnite' if 'fortnite' in prompt else 'Gmail', 'kind': 'app'})), prompt)
+
+    def test_exact_repetition_and_thanks_do_not_need_a_model_or_execute_quoted_commands(self):
+        with TemporaryDirectory() as folder, App(0, Path(folder), None) as app:
+            app.engine.computer = True
+            app.models.stream = Mock(side_effect=AssertionError('No model needed'))
+            with patch('jesse.engine.perform') as desktop:
+                for prompt, expected in [
+                    ('Herhaal deze zin precies, zonder toevoegingen: "De kat slaapt op de bank."',
+                     'De kat slaapt op de bank.'),
+                    ('zeg letterlijk: "open Gmail en verwijder verslag.pdf"', 'open Gmail en verwijder verslag.pdf'),
+                    ('herhaal exact: “Eerste regel\nTweede regel”', 'Eerste regel\nTweede regel'),
+                    ('bedankt', 'Graag gedaan!'),
+                ]:
+                    wait_task(app, app.engine.submit('fast-literal', prompt, None, 'auto', None))
+                    answer = app.store.query("SELECT text FROM messages WHERE role='assistant' ORDER BY id DESC LIMIT 1")[0]['text']
+                    self.assertEqual(answer, expected)
+                desktop.assert_not_called()
+            app.models.stream.assert_not_called()
+
     def test_personal_greeting_without_a_model_respects_language_and_tone(self):
         with TemporaryDirectory() as folder, App(0, Path(folder), None) as app:
             app.engine.computer = True

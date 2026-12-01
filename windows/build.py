@@ -27,6 +27,8 @@ LLAMA_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_TAG
 LLAMA_SHA256 = "0e6d18f59279131ba101d7ec8d6000cdf7bd8700a448874659a1808ed0b9c6a0"
 LLAMA_LICENSE_URL = f"https://raw.githubusercontent.com/ggml-org/llama.cpp/{LLAMA_TAG}/LICENSE"
 LLAMA_LICENSE_SHA256 = "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+PYPDF_URL = "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl"
+PYPDF_SHA256 = "5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1"
 CRT_SHA256 = "1f177a986dff31a0633172629f669602b7af6ad97cd99f1270950d64c48ae9d8"
 CRT_URL = (
     "https://download.visualstudio.microsoft.com/download/pr/aad09a18-fd5d-45d3-91e5-9fc87e932d9f/"
@@ -72,6 +74,16 @@ def prepare_llama(source, crt, runtime):
         for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
             member, = (item for item in bundle.namelist() if item.endswith("/Microsoft.VC145.CRT/" + name))
             (runtime / name).write_bytes(bundle.read(member))
+
+
+def prepare_pdf(source, payload):
+    # Pure Python: the embedded runtime imports this from its existing parent path.
+    with ZipFile(source) as bundle:
+        for name in bundle.namelist():
+            if name.startswith('pypdf/') and '..' not in Path(name).parts:
+                bundle.extract(name, payload)
+        licence, = (name for name in bundle.namelist() if name.endswith('.dist-info/licenses/LICENSE'))
+        (payload / 'licences' / 'pypdf.txt').write_bytes(bundle.read(licence))
 
 
 def prepare_diffusion(source, payload):
@@ -131,6 +143,7 @@ def main():
     parser.add_argument("--webview-bootstrapper", type=Path)
     parser.add_argument("--llama-zip", type=Path)
     parser.add_argument("--llama-license", type=Path)
+    parser.add_argument("--pypdf-wheel", type=Path)
     parser.add_argument("--crt-zip", type=Path)
     parser.add_argument("--diffusion-zip", type=Path)
     parser.add_argument("--taesd", type=Path)
@@ -160,6 +173,8 @@ def main():
             "-o", str(payload / "JesseAI.exe"), ".",
         ], cwd=HERE, env={**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}, check=True)
         bundle_notices(args.go, payload / "licences")
+        pdf_reader = verified_download(staging / 'pypdf.whl', PYPDF_URL, PYPDF_SHA256, args.pypdf_wheel)
+        prepare_pdf(pdf_reader, payload)
         diffusion = verified_download(staging / "diffusion.zip", SD_URL, SD_SHA256, args.diffusion_zip)
         prepare_diffusion(diffusion, payload)
         verified_download(payload / "diffusion" / "taesd.safetensors", TAESD_URL, TAESD_SHA256, args.taesd)

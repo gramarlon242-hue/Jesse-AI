@@ -1,5 +1,17 @@
 # Wijzigingen
 
+## 0.7.19
+
+- Bijlage in Chat accepteert PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), TXT, Markdown, CSV, JSON, HTML en logbestanden tot 20 MB. Zonder vraag geeft Jesse een samenvatting. De oorspronkelijke bestandsnaam en een download blijven bij het gesprek staan; PDF's kun je in de chat bekijken. Slepen naar de chat werkt ook.
+- Documenten worden lokaal uitgelezen, zonder Office, een online dienst of een apart beeldmodel. De PDF-lezer zit in de Windows-installer en wordt tijdens het bouwen op zijn vastgelegde SHA-256 gecontroleerd. Beveiligde, beschadigde en gescande PDF's zonder tekst krijgen een duidelijke melding; deze versie voegt geen OCR toe.
+- De uitgelezen tekst wordt per bijlage lokaal bewaard, ook na herstarten. Vervolgvragen gebruiken die tekst zonder opnieuw te parsen. Bij grote documenten krijgt het model begrensde, relevante fragmenten mee, met paginanummers of werkbladnamen; Jesse vermeldt dat zijn antwoord op een selectie is gebaseerd. Verwijderen van het gesprek verwijdert ook de bijlage en zijn tekstcache.
+- ‘Open verslag.pdf uit Downloads’ opent de lokale PDF in Google Chrome. Vergelijkbare opdrachten voor Word, Excel, PowerPoint en tekstbestanden gebruiken de bijbehorende Windows-app. Een bestandsnaam zonder locatie vraagt waar het staat. Deze opdrachten worden niet als website gezocht; geciteerde opdrachten en vragen blijven chat.
+- ‘Lees verslag.pdf uit Downloads’ en ‘vat planning.docx in Documenten samen’ lezen het exact genoemde lokale bestand rechtstreeks. Een lokale kopie verschijnt bij het gesprek. Deze opdrachten gebruiken geen browserzoekopdracht of schermplanner. Bij documentvragen blijft het antwoord bij de aangeleverde gegevens; Jesse krijgt geen onnodige huidige datum die hij met een datum uit de bron kan verwarren.
+- Snelle routes zonder taalmodel voor ‘open de bijlage’, de bestandsnaam, PDF-paginatelling, een expliciet letterlijk te herhalen citaat en een bedankje. Dat behoudt de oorspronkelijke tekst en voert opdrachten binnen een citaat niet uit. Bestaande pauze-, stop- en computercontroles blijven actief.
+- Gesprekshistorie krijgt een database-index, zodat het teruglezen van één gesprek niet alle andere gesprekken hoeft te doorzoeken. Hetzelfde taalmodel en de bestaande antwoordbudgetten blijven behouden.
+- Documenttegels halen het oorspronkelijke bestand pas op wanneer je Download of PDF bekijken kiest. Het openen of herladen van een gesprek downloadt niet automatisch alle grote documenten opnieuw naar de interface.
+- Algemene vragen als ‘kun jij games spelen?’, ‘kun je PDF's lezen?’ en ‘speel jij ook Fortnite?’ blijven chat. Ze starten geen extra desktopplanner en worden ook bij een fout voorstel van het model niet in een computeractie omgezet.
+
 ## 0.7.18
 
 - Korte, vaste instructies voor gewone chat. De systeemprompt verandert niet meer iedere minuut, zodat de lokale engine zijn promptcache kan hergebruiken. JSON-beslissingen vragen expliciet om dezelfde cache. Het bestaande taalmodel en de antwoordbudgetten blijven behouden; gevraagde langere uitleg blijft mogelijk.

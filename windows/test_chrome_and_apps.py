@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # page titles can hold any character
 from jesse import installed
-from jesse.chrome import open_chrome
+from jesse.chrome import open_chrome, open_pdf
 from jesse.computer import automate
 
 INBOX = """<!doctype html><html lang="nl"><head><meta charset="utf-8"><title>Postvak IN - Jesse test</title></head>
@@ -165,11 +165,30 @@ def installed_apps():
         subprocess.run(["taskkill", "/IM", "notepad.exe", "/F"], capture_output=True)
 
 
+def local_pdf():
+    """The actual Windows Python reads a PDF and Chrome opens its local URI."""
+    from jesse.document_input import read_document
+    from jesse.documents import pdf
+    with TemporaryDirectory() as temporary:
+        path = Path(temporary) / 'Jesse document proef #1.pdf'
+        path.write_bytes(pdf('De vergadering is donderdag om 14 uur.'))
+        result = read_document(path, 'pdf')
+        assert 'donderdag' in result['sections'][0]['text'], result
+        try:
+            open_pdf(path)
+            window = wait_for('Jesse document proef', timeout=30)
+            assert 'chrome' in window['title'].casefold(), window
+            print('Local PDF parsed and opened in Chrome:', window['title'], flush=True)
+        finally:
+            subprocess.run(['taskkill', '/IM', 'chrome.exe', '/F'], capture_output=True)
+
+
 if __name__ == "__main__":
     research_smoke()
     compose_flow()
     print("Compose: recipient typed, contact picked, sent with Ctrl+Enter", flush=True)
     chrome_reading()
     print("Chrome: inbox inspected, message row clicked, message text read", flush=True)
+    local_pdf()
     installed_apps()
     print("Installed apps: index built and Notepad started from it", flush=True)

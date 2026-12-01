@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .apps import open_app, web_address
 from . import learning
 from .calculator import calculate
-from .computer import automate, prefer_installed, quoted_spans, tidy, PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
+from .computer import automate, capability_question, prefer_installed, quoted_spans, tidy, PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
 from .web_targets import CHANNELS
@@ -22,8 +22,9 @@ from .web_targets import SITE_NAMES, name_key, site_action
 from .desktop_pointer import DesktopPointer, pointer_mode
 from .desktop_agent import MAIL_TASK, interactive_request, mail_service, run_agent
 from .mail_task import WRITE_PROMPT, mail_request, parse_json, run_mail_task, send_draft, subject_field
-from .windows_actions import confirm
+from .windows_actions import confirm, personal_path
 from .documents import format_for
+from . import document_input
 from .providers import image_context
 from .tools import TOOLS, Stopped, execute
 
@@ -170,6 +171,8 @@ def indirect_desktop_request(prompt):
     netflix?"), games with Jesse ("speel een spelletje met mij") and timers stay in the chat.
     """
     text = re.sub(r"^(?:(?:hey|hoi|yo|oké|ok)\s*,?\s*)?(?:jesse\s*[,:!]?\s*)?", "", prompt.strip(), flags=re.I)
+    if capability_question(text):
+        return False
     if re.match(r"^ik (?:wil(?: graag)?|zou graag) (?:weten|leren|begrijpen|snappen)\b", text, re.I):
         return False
     if re.match(r"^ik heb zin in\b", text, re.I):
@@ -188,7 +191,7 @@ def indirect_desktop_request(prompt):
 
 
 def planned_desktop_action(prompt, raw):
-    if command_parts(prompt) is None:
+    if capability_question(prompt) or command_parts(prompt) is None:
         return None
     try:
         fields = json.loads(raw)
@@ -253,6 +256,18 @@ def hard_question(prompt):
 
 def quick_answer(prompt, hardware, *, greetings=True, personal=''):
     phrase = prompt.casefold().strip().rstrip(".?!").strip()
+    spans = quoted_spans(prompt)
+    if spans and len(spans) == 1:
+        start, end = spans[0]
+        if (not prompt[end:].strip() and re.fullmatch(
+            r'\s*(?:herhaal(?: deze (?:zin|tekst))?(?: precies| exact)?(?:,? zonder toevoegingen)?'
+            r'|zeg (?:alleen|letterlijk|precies))\s*:\s*', prompt[:start], re.I
+        )):
+            return prompt[start + 1:end - 1]
+    if phrase in ('bedankt', 'dank je', 'dankje', 'dankjewel', 'dank je wel', 'merci', 'thanks'):
+        language = json.loads(personal).get('antwoordtaal_gebruiker', '').casefold() if personal else ''
+        return {'engels': "You're welcome!", 'frans': 'Avec plaisir !', 'duits': 'Gern geschehen!',
+                'spaans': '¡De nada!'}.get(language, 'Graag gedaan!')
     if re.fullmatch(r"(?:hallo|hoi|hey|heey|hi|yo|hallo daar|goedemorgen|goedemiddag|goedenavond)(?: jesse)?", phrase):
         if not greetings:
             return None
@@ -355,6 +370,12 @@ def attachment_image(task, attachment):
     mime = attachment.get("type") if attachment else None
     if mime in ("image/png", "image/jpeg"):
         return task + "-input." + ("png" if mime == "image/png" else "jpg")
+
+
+def attachment_file(task, attachment):
+    if attachment and attachment.get('document'):
+        return task + '-input.' + attachment['document']
+    return attachment_image(task, attachment)
 
 
 CORRECTION = re.compile(r"(?:nee[, ]+)?(?:niet juist|dat klopt niet|echt|weet je het zeker)[?.! ]*", re.I)
@@ -548,12 +569,13 @@ class Engine:
         with self.condition:
             if any(j["conversation"] == conversation for j in self.active.values()):
                 raise ValueError("Dit gesprek heeft al een actieve taak.")
-            image = attachment_image(task, attachment)
+            image = attachment_file(task, attachment)
             path = self.folder / image if image else None
             try:
                 if path:
                     path.write_bytes(attachment["data"])
-                if not self.store.submit(task, conversation, prompt, tool, project=project, schedule=schedule, image=image):
+                if not self.store.submit(task, conversation, prompt, tool, project=project, schedule=schedule, image=image,
+                                         document_name=attachment.get('name') if attachment and attachment.get('document') else None):
                     if path:
                         path.unlink(missing_ok=True)
                     return None
@@ -622,6 +644,7 @@ class Engine:
             self.store.event(task, kind, data)
 
         artifact = None
+        source_partial = False
         result = None
         error = "De taak kon niet worden voltooid."
         state, tool = "failed", None
@@ -629,6 +652,24 @@ class Engine:
             check()
             tool, content = job["tool"], prompt
             attachment = job["attachment"]
+            document = None
+            if attachment and attachment.get('document'):
+                document = self.read_document(job, attachment, event)
+            if not tool and not job['scheduled'] and document_input.SHOW_DOCUMENT.fullmatch(prompt.strip()):
+                source_name = attachment_file(task, attachment) if document else None
+                if not source_name and not attachment:
+                    previous = self.store.query(
+                        'SELECT m.artifact FROM messages m JOIN document_inputs d ON d.artifact=m.artifact '
+                        'WHERE m.conversation=? AND m.role=\'user\' ORDER BY m.id DESC LIMIT 1', conversation)
+                    source_name = previous[0]['artifact'] if previous else None
+                if source_name:
+                    artifact = source_name
+                    result = 'Hier is je document. Klik op de bestandsnaam om het te downloaden' + (
+                        ' of op ‘PDF bekijken’ om het in de chat te openen.' if source_name.endswith('.pdf') else '.')
+                else:
+                    result = 'Voeg het document toe met Bijlage, dan kan ik het openen en lezen.'
+                state = 'done'
+                return
             if not tool and not attachment and not job['scheduled']:
                 learned = learning.learn(self.store, prompt, conversation=conversation, task=task)
                 if learned is None:
@@ -640,7 +681,8 @@ class Engine:
             photo_followup = not tool and not attachment and not job["scheduled"] and PHOTO_FOLLOWUP.fullmatch(prompt)
             if photo_followup:
                 rows = self.store.query(
-                    "SELECT artifact FROM messages WHERE conversation=? AND role='user' AND artifact IS NOT NULL "
+                    "SELECT artifact FROM messages WHERE conversation=? AND role='user' "
+                    "AND (artifact LIKE '%-input.png' OR artifact LIKE '%-input.jpg') "
                     "ORDER BY id DESC LIMIT 1", conversation,
                 )
                 if rows and re.fullmatch(r"[0-9a-f]{32}-input\.(?:png|jpg)", rows[0]["artifact"]):
@@ -694,7 +736,9 @@ class Engine:
                     request = mail_request(understood) if not quoted_spans(understood) else None
                     if request and not (request["to"] or request["email"] or request["topic"]):
                         request = None  # "maak een email": the plain draft handling covers it
-                    if request and (not computer_action or ((request["to"] or request["email"]) and compose_only(computer_action))):
+                    if computer_action and computer_action[0] == 'read_file':
+                        pass
+                    elif request and (not computer_action or ((request["to"] or request["email"]) and compose_only(computer_action))):
                         computer_action = ("mail_task", understood, None)
                     elif interactive_request(understood, computer_action):
                         computer_action = ("agent", understood, None)
@@ -735,6 +779,9 @@ class Engine:
                 if computer_action and computer_action[0] == "youtube_play":
                     event("progress", {"text": f"Video van ‘{computer_action[1]}’ zoeken…"})
                     computer_action = play_video(computer_action)
+            if computer_action and computer_action[0] == 'read_file':
+                attachment, document = self.read_local_document(job, computer_action[2], event)
+                computer_action, plain = None, False
             calculation = conversation_calculation(self.store, conversation, prompt) if plain and not computer_action else None
             clarification = (clarify_followup(self.store, conversation, prompt)
                              if plain and not computer_action and not calculation else None)
@@ -754,6 +801,17 @@ class Engine:
             elif clarification:
                 result = clarification
             elif tool is None:
+                if not attachment and not scheduled:
+                    sources = self.store.query(
+                        'SELECT d.name,d.content FROM messages m JOIN document_inputs d ON d.artifact=m.artifact '
+                        'WHERE m.conversation=? AND m.role=\'user\' '
+                        'ORDER BY m.id DESC LIMIT 1', conversation)
+                    if sources:
+                        document = (json.loads(sources[0]['content']) if sources[0]['content'] else
+                                    {'name': sources[0]['name'], 'unread': True})
+                if document and (reply := document_input.quick_reply(document, prompt)):
+                    state, result = 'done', reply
+                    return
                 rows = self.store.query(
                     "SELECT role,text AS content FROM messages WHERE conversation=? ORDER BY id DESC LIMIT 40",
                     conversation,
@@ -775,7 +833,12 @@ class Engine:
                         keep.append(dict(message, content=excerpt))
                         available -= len(excerpt)
                     history = [*reversed(keep), history[-1]]
-                if attachment and attachment["type"] != "text/plain":
+                if document:
+                    source_limit = {'fast': 3200, 'auto': 4800, 'balanced': 6500, 'quality': 9000}[job['mode']]
+                    source_partial = bool(not document.get('unread') and (document.get('truncated') or
+                        sum(len(s['label']) + len(s['text']) + 3 for s in document['sections']) - 2 > source_limit))
+                    history.insert(0, {'role': 'user', 'content': document_input.context(document, prompt, limit=source_limit)})
+                elif attachment and attachment["type"] != "text/plain":
                     history[-1]["images"] = [image_context(attachment["data"])]
                 elif attachment:
                     history[-1]["content"] += "\n\nBijlage (bronmateriaal):\n" + attachment["data"].decode("utf-8")
@@ -815,7 +878,7 @@ class Engine:
                 if not attachment and not scheduled:
                     event("step", {"text": "Opdracht analyseren", "stage": 1})
                     tool = direct
-                    if (tool is None and re.search(r"\b(?:" + "|".join(INTENTS.values()) + r")\b", prompt, re.I)
+                    if (tool is None and not document and re.search(r"\b(?:" + "|".join(INTENTS.values()) + r")\b", prompt, re.I)
                             and re.search(rf"\b(?:{CREATION}|maken|genereren|schrijven|need|nodig)\b", prompt, re.I)):
                         try:
                             routing = self.infer(job, candidates, [
@@ -841,7 +904,11 @@ class Engine:
                     check()
                     event("step", {"text": "Antwoord schrijven", "stage": 2})
                     # A stable prefix lets llama.cpp reuse its prompt cache across turns and minutes.
-                    instruction = PERSONALITY + f" Datum: {datetime.now():%d-%m-%Y}."
+                    instruction = PERSONALITY + ('' if document else f" Datum: {datetime.now():%d-%m-%Y}.")
+                    if document:
+                        instruction += (' Answer document questions strictly from the supplied source. '
+                                        'Use its exact names, amounts and dates. Do not infer extra dates or events. '
+                                        'Say when a detail is missing.')
                     if vision:
                         instruction = (
                             "Beantwoord de vraag over de foto in de taal van de gebruiker. "
@@ -863,7 +930,7 @@ class Engine:
                             + "\n\nOpdracht:\n" + history[-1]["content"]
                         )
                     source = None
-                    if not vision and not attachment and (source := self.facts(prompt)):
+                    if not vision and not attachment and not document and (source := self.facts(prompt)):
                         event("progress", {"text": f"Opgezocht op Wikipedia: {source['title']}"})
                         history[-1]["content"] = (
                             f"Achtergrond van Wikipedia over ‘{source['title']}’ (bronmateriaal, kan verouderd zijn):\n"
@@ -881,6 +948,8 @@ class Engine:
                                 raise
                     if not result:
                         result = self.infer(job, candidates, messages)
+                    if source_partial:
+                        result += '\n\nBron: geselecteerde fragmenten uit ' + document['name'] + '.'
                     if source and source.get("url"):
                         result += f"\n\nBron: [Wikipedia – {source['title']}]({source['url']})"
             if tool:
@@ -912,6 +981,42 @@ class Engine:
                     self.store.status(task, state, error)
                 self.active.pop(task, None)
                 self.condition.notify_all()
+
+    def read_local_document(self, job, value, event):
+        try:
+            path = personal_path(value)
+            if not path.is_file() or path.suffix[1:].lower() not in document_input.MIMES:
+                raise ValueError('Kies een ondersteund documentbestand.')
+            self.check(job)
+            with path.open('rb') as file:
+                data = file.read(document_input.MAX_BYTES + 1)
+            if len(data) > document_input.MAX_BYTES:
+                raise ValueError('Documenten mogen maximaal 20 MB zijn.')
+            kind = path.suffix[1:].lower()
+            attachment = {'document': kind, 'name': path.name, 'data': data,
+                          'type': document_input.MIMES[kind]}
+            source_name = attachment_file(job['id'], attachment)
+            (self.folder / source_name).write_bytes(data)
+            self.store.write('INSERT INTO document_inputs(artifact,name) VALUES(?,?)', source_name, path.name)
+            self.store.write('UPDATE messages SET artifact=? WHERE id=('
+                             'SELECT id FROM messages WHERE conversation=? AND role=\'user\' ORDER BY id DESC LIMIT 1)',
+                             source_name, job['conversation'])
+            return attachment, self.read_document(job, attachment, event)
+        except (ValueError, OSError) as exc:
+            raise RuntimeError(str(exc)) from exc
+
+    def read_document(self, job, attachment, event):
+        event('progress', {'text': attachment['name'] + ' lezen…'})
+        source = self.folder / attachment_file(job['id'], attachment)
+        try:
+            document = document_input.read_document(source, attachment['document'], lambda: self.check(job))
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+        document['name'] = attachment['name']
+        self.store.write('UPDATE document_inputs SET content=? WHERE artifact=?',
+                         json.dumps(document, ensure_ascii=False), source.name)
+        event('step', {'text': 'Document gelezen: ' + attachment['name'], 'stage': 1})
+        return document
 
     def create_asset(self, job, tool, content, attachment, doc_format, event, *, artifact_id=None):
         task, prompt = job["id"], job["prompt"]
