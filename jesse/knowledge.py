@@ -18,7 +18,7 @@ QUESTION = re.compile(
     r"who (?:is|was)|what (?:is|was|are)|where is|tell me about))\s+(.{2,80}?)\s*[?.!]*$", re.I)
 SKIP = re.compile(r"^(?:je|jij|jouw|ik|mij|mijn|het weer|de tijd|de datum|dat|dit|het|er|er aan de hand|"
                   r"\d[\d\s+\-*/x×:.,]*)$", re.I)
-HEADERS = {"User-Agent": "JesseAI/0.7.9 (https://github.com/gramarlon242-hue/Jesse-AI; local desktop assistant)",
+HEADERS = {"User-Agent": "JesseAI/0.7.14 (https://github.com/gramarlon242-hue/Jesse-AI; local desktop assistant)",
            "Accept": "application/json"}
 _cache = {}
 _lock = threading.Lock()

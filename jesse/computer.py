@@ -58,11 +58,79 @@ def browser_destination(action):
     return None
 
 
+def core_target(text):
+    """Remove descriptions of a target, keeping names and quoted search text intact."""
+    text = text.strip().rstrip(".!?")
+    if re.search(r"\b(?:site|website|app|spel|game|kanaal)\b.*\b(?:waar|waarop|waarmee|genaamd|heet)\b", text, re.I):
+        words = re.findall(r"[\w'-]+", text)
+        found = []
+        for start in range(len(words)):
+            for size in range(1, min(4, len(words) - start) + 1):
+                candidate = " ".join(words[start:start + size])
+                action = named_site(candidate)
+                if action and action[0] == "website":
+                    priority = ("youtube.com/@" in action[2], size)
+                    found.append((priority, candidate, action[2]))
+        if found:
+            priority = max(item[0] for item in found)
+            best = [item for item in found if item[0] == priority]
+            if len({item[2] for item in best}) == 1:
+                return best[0][1]
+    if text.startswith(('"', "'", '“', '‘')):
+        return text.strip('"\'“”‘’')
+    media = (r"video(?:tje|s)?|filmpje(?:s)?|film|clip|kanaal|muziek|liedje(?:s)?|nummer|song|"
+             r"aflevering|playlist|stream")
+    article = r"(?:(?:een|de|het|die|dat|zo'n|ne|nen)\s+)?"
+    modifiers = r"(?:(?:nieuwste|laatste|nieuwe|recent|recente|leuk|leuke|grappig|grappige|ene|tof|toffe|goeie|goed|goede|populaire)\s+)*"
+    text = re.sub(rf"^{article}{modifiers}(?:{media})\s+(?:van|over|met)\s+", "", text, flags=re.I)
+    text = re.sub(r"^(?:(?:iets|wat|het nieuwste|de nieuwste|de laatste)\s+van)\s+", "", text, flags=re.I)
+    text = re.sub(r"^(?:die|dat)\s+ene\s+(?:site|website|app|spel|game)\s+", "", text, flags=re.I)
+    return text.strip()
+
+
 def google_search(label):
     return "web_search", label, "https://www.google.com/search?" + urlencode({"q": label})
 
 
+VIDEO = r"video|videootje|filmpje|clip|clipje|vid|vlog|aflevering|liedje|nummer|lied|song|track|muziekje"
+VIDEOS = r"video'?s|filmpjes|clips|vlogs|afleveringen|liedjes|nummers|songs"
+NEWEST = r"nieuwste|laatste|nieuwe|recentste|meest recente|newest|latest"
+
+
+def youtube_play(query, newest=False):
+    """Play one concrete video; the engine finds it (jesse/youtube.py) and falls back to a search."""
+    return "youtube_play", query.strip(' "“”‘’.,!?'), "newest" if newest else "top"
+
+
+def play_request(text):
+    """'open een video van mrbeast op youtube', 'zet het nieuwste filmpje van X op', 'speel iets van Taylor Swift'."""
+    text = re.sub(r"^(?:open|ga naar|start)\s+(?:youtube|yt)\s+(?:en\s+(?:dan\s+)?)?", "", text, flags=re.I)
+    # "laat me een filmpje van X zien", "ik wil een video van X kijken": the verb comes last.
+    text = re.sub(r"^(?:laat (?:me|mij)|ik wil(?: graag)?|ik zou graag|mag ik)\s+(.+?)\s+(?:zien|kijken|bekijken|horen|luisteren)([.!?]*)$",
+                  r"toon \1\2", text, flags=re.I)
+    verb = r"(?:open|speel|zet|start|kijk|bekijk|toon|draai|laat(?: (?:me|mij))? (?:zien|horen)|play|watch)"
+    tail = r"(?:\s+(?:op|via|in|on)\s+(?:youtube|yt))?(?:\s+(?:af|op|aan|voor (?:me|mij)))?[.!?]?"
+    one = re.fullmatch(rf"{verb}\s+(?:(?:een|de|het|ne|nen|'n|die|dat|eens|is)\s+)*(?:({NEWEST})\s+)?(?:(?:{VIDEO})\s+)"
+                       rf"(van|met|over|door)\s+(.+?){tail}", text, re.I)
+    if one:  # "de nieuwste video van X" is X's newest upload; "een nieuwe video over vulkanen" is just a video
+        return youtube_play(one[3], newest=bool(one[1]) and one[2].casefold() == "van")
+    named = re.fullmatch(rf"{verb}\s+(?:het|dat|een|de)\s+(?:nummer|liedje|lied|song|track|video|filmpje|clip)\s+"
+                         rf"(?!van\b|met\b|over\b)(.+?){tail}", text, re.I)
+    if named:
+        return youtube_play(named[1])
+    some = re.fullmatch(rf"{verb}\s+(?:iets|wat|een beetje|wat muziek|muziek|een liedje|een nummer)\s+(?:van|met)\s+(.+?){tail}",
+                        text, re.I)
+    if some:
+        return youtube_play(some[1])
+    on_youtube = re.fullmatch(r"(?:speel|zet|draai|play)\s+(?!(?:iets|wat|een|de|het)\b)(.+?)\s+(?:op|via|on)\s+(?:youtube|yt)"
+                              r"(?:\s+(?:af|op|aan))?[.!?]?", text, re.I)
+    if on_youtube and not re.search(rf"\b(?:{VIDEOS})\b", on_youtube[1], re.I):
+        return youtube_play(on_youtube[1])
+    return None
+
+
 def youtube_search(label):
+    label = core_target(label)
     return "youtube_search", label, "https://www.youtube.com/results?" + urlencode({"search_query": label})
 
 
@@ -149,7 +217,7 @@ def tidy(prompt):
     text = re.sub(r"[\s,]+jesse[.!?]*$", "", text, flags=re.I)
     text = re.sub(rf"(?:[\s,]+{POLITE})+([.!?]*)$", r"\1", text, flags=re.I)
     text = re.sub(r"^(?:graag|please)\s+", "", text, flags=re.I)
-    text = re.sub(r"(?<![\w.])(?:even|eens|effe|ff|gauw|snel)(?![\w.])\s*", "", text, flags=re.I).strip()
+    text = re.sub(r"(?<![\w.])(?:ne keer|nen keer|efkes|effekes|even|eens|effe|ff|gauw|snel)(?![\w.])\s*", "", text, flags=re.I).strip()
     text = re.sub(r"^(?:opne|oepn|opn|ope|opeb|opem|openn)\b", "open", text, flags=re.I)
     return re.sub(r"\s+([.!?]+)$", r"\1", text)
 
@@ -188,13 +256,15 @@ def single_command(prompt):
     search = re.fullmatch(r"zoek (.+?) (?:op|in|via) google(?: chrome)?[.?!]?", text, re.I)
     if search:
         return google_search(search[1])
+    if not re.search(r"\b(?:niet|geen)\b", text, re.I) and (play := play_request(text)):
+        return play
     youtube = (re.fullmatch(r"(?:zoek|speel|zet|kijk|bekijk|play|watch|search)\s+(?:naar\s+)?(.+?)\s+(?:op|via|in|on)\s+"
                             r"(?:de\s+)?(?:youtube|yt)(?:\s+(?:op|af|aan))?[.!?]?", text, re.I)
                or re.fullmatch(r"(?:open|ga naar|start)\s+(?:youtube|yt)\s+(?:en\s+)?(?:zoek|speel|zet|kijk|bekijk)\s+"
                                r"(?:naar\s+)?(.+?)(?:\s+(?:op|af|aan))?[.!?]?", text, re.I)
                or re.fullmatch(r"(?:zoek|search)\s+(?:op|in)\s+(?:youtube|yt)\s+(?:naar\s+)?(.+?)[.!?]?", text, re.I))
     if youtube and not re.search(r"\b(?:niet|geen)\b", youtube[1], re.I):
-        wanted = youtube[1].strip(' "“”')
+        wanted = core_target(youtube[1])
         channel = named_site(wanted)
         if channel and channel[0] == "website" and "youtube.com/@" in channel[2]:
             return channel
@@ -286,6 +356,11 @@ def single_command(prompt):
     if not target_text:
         return None
     target = target_text[1].strip()
+    if re.search(r"\b(?:site|website|app|spel|game|kanaal)\b.*\b(?:waar|waarop|waarmee|genaamd|heet)\b", target, re.I):
+        extracted = core_target(target)
+        if extracted == target:
+            return "choose_site", target, ()
+        target = extracted
     if disk := re.fullmatch(r"([A-Za-z]):[\\/]?", target):
         letter = disk[1].upper()
         return "folder", "Schijf " + letter, letter + ":\\"
@@ -311,8 +386,15 @@ def single_command(prompt):
     target = target_name.strip(' "“”')
     if page:
         target = target_name = supplied_name = page[1].strip()
+    on_youtube = re.fullmatch(r"(.+?)\s+(?:op|in|on)\s+(?:youtube|yt)", target, re.I)
+    if on_youtube and not web_only:
+        who = core_target(on_youtube[1])
+        found = named_site(who)
+        if found and found[0] == "website" and "youtube.com/@" in found[2]:
+            return found
+        return youtube_search(who)
     # Music and videos: "muziek van coldplay", "filmpjes van honden", "het nummer blinding lights".
-    media = (re.fullmatch(r"(?:(?:de|het|een|wat|leuke|grappige)\s+)?(?:muziek|liedjes?|nummers?|songs?|filmpjes?|"
+    media = (re.fullmatch(r"(?:(?:de|het|een|wat|die|dat|ne|nen)\s+)?(?:(?:nieuwste|laatste|nieuwe|recent|recente|leuk|leuke|grappig|grappige|tof|toffe|goeie)\s+)*(?:muziek|liedjes?|nummers?|songs?|filmpjes?|"
                           r"video'?s?|clips?)\s+(?:van|over|met)\s+(.+)", target, re.I)
              or re.fullmatch(r"(?:het|dat|een)\s+(?:nummer|liedje|lied|song)\s+(.+)", target, re.I))
     if media and not browser:
@@ -322,12 +404,13 @@ def single_command(prompt):
                            r"(.+?)(?:'s|’s|\s+zijn|\s+haar|\s+z'n|\s+z’n|\s+zn|\s+d'r|\s+der)\s+(?:youtube[- ]?)?kanaal|"
                            r"(.+?)\s+(?:op|on)\s+youtube", target, re.I)
     if channel and not web_only:
-        who = next(group for group in channel.groups() if group).strip()
+        who = core_target(next(group for group in channel.groups() if group))
         found = named_site(who)
         if found and found[0] == "website" and "youtube.com/@" in found[2]:
             return found
         if not re.fullmatch(r"youtube|yt", who, re.I):
             return youtube_search(who)
+    target = core_target(target)
     name = target.casefold().rstrip(".!?")
     if not web_only and re.match(r"^(?:(?:even|eens|mijn|de) )*map ", supplied_name, re.I):
         if name in FOLDERS:
@@ -378,19 +461,19 @@ def single_command(prompt):
     if text.casefold().startswith("start ") and not local_app and not web_only:
         return None
     if not re.search(r"[:/\\]", target):
-        return unknown_or_lookup(supplied_name)
+        return unknown_or_lookup(core_target(supplied_name))
     return None
 
 
 # Split only at an explicit next instruction outside quoted text. Search terms,
 # titles and message bodies may themselves contain "en open ...".
 NEXT_COMMAND = (r"open|start|ga naar|zoek|google|maak|schrijf|stel|vertel|leg uit|vat|"
-                r"speel|toon|sluit|verwijder|zet|klik|stuur|verstuur|lees")
+                r"speel|toon|sluit|verwijder|zet|klik|typ|type|druk|scroll|wissel|selecteer|focus|sla|stuur|verstuur|verzend|lees")
 COMMAND_BOUNDARY = re.compile(
     rf'(?:\s+(?:en(?:\s+dan)?|en\s+daarna|daarna|vervolgens)\s+|[;\n]+\s*)(?=(?:{NEXT_COMMAND})\b)', re.I)
 
 
-def command_parts(prompt):
+def quoted_spans(prompt):
     # Record quoted spans before considering any separators. An unfinished quote
     # makes the whole request ambiguous, including instructions before that quote.
     closing, opened = None, 0
@@ -407,7 +490,23 @@ def command_parts(prompt):
                 closing = None
         elif character in pairs:
             closing, opened = pairs[character], index
-    if closing:
+    return None if closing else quoted
+
+
+def unquoted_text(prompt):
+    spans = quoted_spans(prompt)
+    if spans is None:
+        return None
+    result, start = [], 0
+    for left, right in spans:
+        result.append(prompt[start:left])
+        start = right
+    return " ".join([*result, prompt[start:]])
+
+
+def command_parts(prompt):
+    quoted = quoted_spans(prompt)
+    if quoted is None:
         return None
     start, parts = 0, []
     for match in COMMAND_BOUNDARY.finditer(prompt):
@@ -445,6 +544,8 @@ def mail_command(prompt, service):
 
 
 def parse_command(prompt):
+    if re.fullmatch(r"(?:maak|schrijf)\s+(?:een |nieuw |een nieuw )?gmail[.!?]?", tidy(prompt), re.I):
+        return mail_command("maak een e-mail", "https://mail.google.com/")
     parts = command_parts(prompt)
     if parts is None:
         return "unknown_target", "de opdracht met onafgemaakte aanhalingstekens", None
@@ -456,7 +557,7 @@ def parse_command(prompt):
         return None
     # Preserve the existing combined commands for YouTube, Roblox and Chrome.
     combined = single_command(prompt)
-    if len(parts) == 2 and combined and combined[0] in ("youtube_search", "roblox_game", "roblox_search"):
+    if len(parts) == 2 and combined and combined[0] in ("youtube_search", "youtube_play", "roblox_game", "roblox_search"):
         return combined
     if len(parts) == 2 and re.fullmatch(rf"(?:open|start)\s+(?:de |mijn )?{BROWSER}", tidy(parts[0]), re.I):
         return single_command(parts[1])
@@ -584,7 +685,8 @@ def perform(action, target, *, check=lambda: None):
             return f"Ik heb op Roblox gezocht naar ‘{label}’ en de resultaten in Chrome geopend.", None
         if kind in ("web_search", "youtube_search", "lucky", "website"):
             open_chrome(value)
-            return say(kind, label=label), None
+            playing = kind == "website" and value.startswith("https://www.youtube.com/watch?v=")
+            return say("video" if playing else kind, label=label), None
         root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         if kind == "program":
             app = root / ("explorer.exe" if value == "explorer.exe" else "System32/" + value)
@@ -682,19 +784,38 @@ def automate(action):
     from .providers import NO_CONSOLE
 
     action_type = action.get("action")
-    if action_type not in ("windows", "inspect", "click", "write"):
+    if action_type not in ("windows", "inspect", "click", "write", "type", "scroll", "keys", "focus"):
         raise ValueError("Onbekende Windows-actie.")
     if action_type != "windows" and (type(action.get("window")) is not int or action["window"] <= 0):
         raise ValueError("Selecteer eerst een Windows-venster.")
+    if any(type(action.get(option, False)) is not bool for option in ("cursor", "highlight", "allow_sensitive")):
+        raise ValueError("Ongeldige instelling voor de aanwijzer of het veld.")
+    if "expected_title" in action and (not isinstance(action["expected_title"], str) or len(action["expected_title"]) > 1000):
+        raise ValueError("Ongeldige verwachte venstertitel.")
+    if "focused_element" in action and not re.fullmatch(r"-?\d+(,-?\d+){0,18}", str(action["focused_element"])):
+        raise ValueError("Ongeldige identiteit voor het actieve veld.")
     if action_type in ("click", "write"):
-        if any(type(action.get(option, False)) is not bool for option in ("cursor", "highlight")):
-            raise ValueError("Ongeldige instelling voor de aanwijzer.")
         if not re.fullmatch(r"-?\d+(,-?\d+){0,18}", str(action.get("element", ""))):
             raise ValueError("Inspecteer het venster voordat je een element bedient.")
         if not isinstance(action.get("label"), str) or len(action["label"]) > 500:
             raise ValueError("Ongeldig bedieningselement.")
-    if action_type == "write" and (not isinstance(action.get("text"), str) or len(action["text"]) > 4000):
+    if action_type in ("write", "type") and (not isinstance(action.get("text"), str) or len(action["text"]) > 4000):
         raise ValueError("Gebruik maximaal 4.000 tekens.")
+    if action_type == "scroll" and (type(action.get("amount")) is not int or not -20 <= action["amount"] <= 20 or not action["amount"]):
+        raise ValueError("Scroll met 1 tot 20 stappen omhoog of omlaag.")
+    if action_type == "keys":
+        keys = action.get("keys")
+        allowed = {"CTRL", "ALT", "SHIFT", "WIN", "ENTER", "TAB", "ESC", "SPACE", "BACKSPACE", "DELETE",
+                   "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "PAGEUP", "PAGEDOWN"}
+        allowed.update("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        allowed.update(f"F{number}" for number in range(1, 13))
+        if (not isinstance(keys, list) or not 1 <= len(keys) <= 5
+                or any(not isinstance(key, str) or key not in allowed for key in keys)):
+            raise ValueError("Onbekende toets of sneltoets.")
+        if len(keys) > 1 and (len(set(keys)) != len(keys) or
+                             any(key not in {"CTRL", "ALT", "SHIFT", "WIN"} for key in keys[:-1]) or
+                             keys[-1] in {"CTRL", "ALT", "SHIFT", "WIN"}):
+            raise ValueError("Zet de wijzigingstoetsen vooraan en de hoofdtoets achteraan.")
     root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = Path(__file__).with_name("uia.ps1").read_text(encoding="utf-8")

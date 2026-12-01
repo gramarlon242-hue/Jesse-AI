@@ -1,0 +1,37 @@
+name: Windows-pc-bediening testen
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**', 'codex/**']
+    paths:
+      - 'jesse/computer.py'
+      - 'jesse/desktop_agent.py'
+      - 'jesse/engine.py'
+      - 'jesse/uia.ps1'
+      - 'tests/test_desktop_agent.py'
+      - 'windows/test_desktop_automation.py'
+      - '.github/workflows/test-desktop.yml'
+  pull_request:
+    paths:
+      - 'jesse/computer.py'
+      - 'jesse/desktop_agent.py'
+      - 'jesse/engine.py'
+      - 'jesse/uia.ps1'
+      - 'tests/test_desktop_agent.py'
+      - 'windows/test_desktop_automation.py'
+      - '.github/workflows/test-desktop.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m unittest tests.test_desktop_agent tests.test_task_plans
+      - run: python windows/test_desktop_automation.py
