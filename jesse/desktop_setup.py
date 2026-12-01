@@ -77,7 +77,9 @@ compact_cache_lock = threading.Lock()
 
 def automatic_vulkan(hardware):
     """Try GPU offload when at least 2 GiB of video memory is reported. Manual choice wins."""
-    return any(gpu.get('vram_mib', 0) >= 2048 for gpu in hardware.get('vram', []))
+    software = r'microsoft basic|microsoft remote|remote display|llvmpipe|lavapipe|software|warp|virtualbox|vmware'
+    return any(gpu.get('vram_mib', 0) >= 2048 and not re.search(software, gpu.get('name', ''), re.I)
+               for gpu in hardware.get('vram', []))
 
 
 class DesktopSetup:

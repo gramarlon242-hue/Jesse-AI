@@ -168,6 +168,7 @@ class CatalogAndGPU(TestCase):
     def test_automatic_gpu_choice_and_an_explicit_opt_out(self):
         self.assertFalse(automatic_vulkan({'vram':[]}))
         self.assertFalse(automatic_vulkan({'vram':[{'vram_mib':128}]}))
+        self.assertFalse(automatic_vulkan({'vram':[{'name':'Microsoft Basic Display Adapter','vram_mib':4096}]}))
         hardware={'vram':[{'vram_mib':4096}]}
         self.assertTrue(automatic_vulkan(hardware))
         with TemporaryDirectory() as folder:
