@@ -8,6 +8,11 @@ on:
       - 'jesse/desktop_agent.py'
       - 'jesse/engine.py'
       - 'jesse/uia.ps1'
+      - 'jesse/installed.py'
+      - 'jesse/mail_task.py'
+      - 'jesse/research.py'
+      - 'jesse/chrome.py'
+      - 'windows/test_chrome_and_apps.py'
       - 'tests/test_desktop_agent.py'
       - 'windows/test_desktop_automation.py'
       - '.github/workflows/test-desktop.yml'
@@ -17,6 +22,11 @@ on:
       - 'jesse/desktop_agent.py'
       - 'jesse/engine.py'
       - 'jesse/uia.ps1'
+      - 'jesse/installed.py'
+      - 'jesse/mail_task.py'
+      - 'jesse/research.py'
+      - 'jesse/chrome.py'
+      - 'windows/test_chrome_and_apps.py'
       - 'tests/test_desktop_agent.py'
       - 'windows/test_desktop_automation.py'
       - '.github/workflows/test-desktop.yml'
@@ -35,3 +45,4 @@ jobs:
           python-version: '3.13'
       - run: python -m unittest tests.test_desktop_agent tests.test_task_plans
       - run: python windows/test_desktop_automation.py
+      - run: python windows/test_chrome_and_apps.py

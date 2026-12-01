@@ -1,5 +1,32 @@
 # Wijzigingen
 
+## 0.7.17
+
+- Jesse doet hele mailtaken. Bij ‘maak een mail voor Jan over de openingsuren van de bib’ zoekt hij eerst op wat erin moet (met bron), schrijft hij de mail in natuurlijk Nederlands en ondertekent hij met je naam. Daarna opent hij Gmail of Outlook met alles ingevuld, typt ‘Jan’ in het Aan-veld en kiest het juiste contact. Hij begrijpt veel manieren om het te vragen, zoals ‘stuur jan een mail over …’, ‘mail jan dat …’, ‘stel een mail op voor mama …’ en ‘open gmail en schrijf een mail naar …’, en ook de toon (‘een nette mail’, ‘een korte mail’).
+- E-mailadressen komen uit wat je Jesse liet onthouden (‘onthoud: het e-mailadres van Jan is …’). Van een organisatie (‘de bib’, ‘de school’) zoekt hij het adres op, en dat telt alleen als de pagina echt over die organisatie gaat. Een onbekend adres verzint hij nooit.
+- Versturen gebeurt pas na een OK. Bij ‘stuur …’ vraagt Jesse eerst om bevestiging met de ontvanger en het onderwerp. Bij een klaargezette mail vraagt hij ‘Zal ik hem versturen?’, en ‘ja’ verstuurt precies dat concept, nadat hij gecontroleerd heeft dat het nog openstaat.
+- Opzoeken werkt via DuckDuckGo en, als reserve, Bing. Geven die niets, dan zoekt Jesse het op in je eigen Chrome en leest hij de resultaten van het scherm.
+- Jesse is levendiger: warm, enthousiast en af en toe grappig, met een emoji waar het past. Tijdens het werk zegt hij wat hij doet (‘🔎 Even opzoeken…’, ‘✍️ De mail schrijven…’, ‘⌨️ ‘Jan’ in het Aan-veld typen…’). Vraag je om een zakelijke toon, dan houdt hij zich daaraan.
+- Met het echte Qwen3.5-4B-model duurt een mail met opzoekwerk ongeveer 24 seconden en een gewone mail ongeveer 13 seconden. Op een echte Windows-runner typte Jesse in Chrome een naam in het Aan-veld, koos hij het contact en verstuurde hij met Ctrl+Enter.
+
+## 0.7.16
+
+- Jesse opent apps en games op je pc in plaats van de website. Bij ‘open spotify’, ‘start discord’ of ‘open whatsapp’ start de geïnstalleerde app. Fortnite en andere Epic-games starten via de Epic Games Launcher, en Steam-games via Steam. Staat een bekend spel nog niet op je pc, dan opent Jesse de launcher om het te installeren. Hij kijkt daarvoor in het Startmenu en in de bibliotheken van Epic Games en Steam. Zeg je ‘in chrome’, ‘website’ of ‘online’, dan opent hij de website. Algemene woorden als ‘mail’ blijven vragen welke dienst je bedoelt.
+- Langere taken op je scherm werken. Bij ‘open gmail en lees mijn laatste mail’ of ‘open outlook en check of ik een mail van jan heb’ opent Jesse eerst zelf Gmail of Outlook. Daarna klikt hij de juiste mail aan, leest de tekst en vat die in de chat samen. Het antwoord is gebaseerd op de gelezen tekst, niet op een gok. Bij ‘laatste’ of ‘nieuwste’ wijst Jesse het model op de bovenste rij.
+- Nieuwe leesactie: Jesse kan de tekst van een geopende pagina, e-mail of document lezen.
+- ‘Lees mijn laatste mail’ zonder dienst gebruikt wat je Jesse geleerd hebt (‘met mail bedoel ik Gmail’) of vraagt welke dienst je bedoelt.
+- In het activiteitenpaneel zegt Jesse eerst hoe hij je vraag begrepen heeft, bijvoorbeeld ‘Ik begrijp: Spotify starten als app op je pc.’
+- Getest op een echte Windows-runner: Chrome toont een nagebouwde inbox, Jesse klikt de mail aan en leest de tekst. De lijst met geïnstalleerde apps (137 op de runner) vindt Kladblok en start die. Met het echte Qwen3.5-4B-model lukten drie mailtaken in een nagebootste Gmail en Outlook.
+
+## 0.7.15
+
+- Jesse onthoudt persoonlijke woordbetekenissen: ‘met huiswerk bedoel ik Google Docs’ laat een volgende opdracht ‘open huiswerk’ de juiste site openen. Dit werkt ook met beleefde verzoeken en met afzonderlijke stappen in een samengestelde opdracht. Een betekenis onthouden voert zelf geen computeractie uit.
+- Namen, woonplaats, favoriete spel en blijvende antwoordvoorkeuren worden lokaal opgeslagen. ‘Onthoud …’ bewaart andere belangrijke gegevens; ‘onthoud dit’ gebruikt je voorgaande bericht. Nieuwe correcties vervangen de oude afspraak, ook na een herstart of in een nieuw gesprek. Na een verkeerde bestemming kan ‘nee, ik bedoel OneDrive’ de betekenis van de vorige expliciete openopdracht bijstellen.
+- Vraag ‘wat heb je onthouden?’ om de afspraken te bekijken. In Geheugen kun je ze aanpassen of verwijderen; ‘vergeet mijn naam’ of ‘vergeet wat huiswerk betekent’ werkt ook. Het bestaande taalmodel wordt hierbij niet opnieuw getraind.
+- Vervolgvragen zoals ‘wat?’ gebruiken het laatste inhoudelijke antwoord. Bij langere gesprekken blijven meer recente berichten beschikbaar; een lang antwoord duwt de bijbehorende vraag niet meer volledig uit de context. De hoeveelheid modelcontext blijft begrensd.
+- Omschrijvingen van programma's en mappen halen de genoemde naam eruit; beleefdheidswoorden na ‘zou je’ of ‘kun jij’ worden beter begrepen. Een openopdracht gevolgd door klikken, typen of toetsen gaat door met de interactieve stappenlus.
+- Geleerde woorden leveren alleen het doel van een nieuwe, expliciete opdracht. Ze mogen de gevraagde actie niet veranderen, extra stappen toevoegen of chatberichten in computeracties omzetten. Bijlagen en geplande taken leren geen nieuwe persoonlijke afspraken.
+
 ## 0.7.14
 
 - Jesse speelt video's echt af. Bij ‘open een video van mrbeast op youtube’, ‘zet het nieuwste filmpje van ishowspeed op’, ‘speel iets van taylor swift’ en ‘speel het nummer blinding lights’ zoekt hij zelf de juiste video op YouTube en opent die direct, zonder een lijst met resultaten. Shorts worden overgeslagen. ‘Nieuwste’ gebruikt het tabblad Video's van het kanaal. Lukt opzoeken niet, bijvoorbeeld zonder internet, dan opent hij het kanaal of de zoekresultaten. ‘Zoek …’ en meervouden als ‘filmpjes van honden’ tonen nog steeds de lijst.

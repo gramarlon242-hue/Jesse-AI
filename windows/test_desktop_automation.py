@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # page titles can hold any character
 from jesse.computer import automate, capture_primary_screen
 
 # WPF exposes real UI Automation providers (Edit with Value, Button with Invoke), like ordinary apps.
