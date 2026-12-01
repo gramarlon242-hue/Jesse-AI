@@ -223,7 +223,10 @@ def tidy(prompt):
     text = re.sub(r"^(?:graag|please)\s+", "", text, flags=re.I)
     text = re.sub(r"^((?:kan|kun|wil|zou) (?:je|jij|u) )(?:(?:misschien|alsjeblieft|alstublieft|toch|graag)\s+)+",
                   r"\1", text, flags=re.I)
-    text = re.sub(r"(?<![\w.])(?:ne keer|nen keer|efkes|effekes|even|eens|effe|ff|gauw|snel)(?![\w.])\s*", "", text, flags=re.I).strip()
+    spans = quoted_spans(text) or []
+    text = re.sub(r"(?<![\w.])(?:ne keer|nen keer|efkes|effekes|even|eens|effe|ff|gauw|snel)(?![\w.])\s*",
+                  lambda match: match[0] if any(left <= match.start() < right for left, right in spans) else '',
+                  text, flags=re.I).strip()
     text = re.sub(r"^(?:opne|oepn|opn|ope|opeb|opem|openn)\b", "open", text, flags=re.I)
     return re.sub(r"\s+([.!?]+)$", r"\1", text)
 

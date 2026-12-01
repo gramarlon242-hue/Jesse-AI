@@ -484,6 +484,9 @@ LEARNING = [
     ('Schrijf een korte uitnodiging voor mijn project, ondertekend met mijn naam', 'chat'),
     ('leg het simpeler uit', 'chat'),
     ('Waar woon ik en waar werk ik aan?', 'chat'),
+    ('zoek "huiswerk"', ('google', 'huiswerk')),
+    ('zoek "huiswerk snel"', ('google', 'huiswerk snel')),
+    ('open "huiswerk"', ('lookup', 'huiswerk')),
 ]
 CASES += LEARNING
 

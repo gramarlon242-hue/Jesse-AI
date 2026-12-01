@@ -3,7 +3,7 @@ import json
 import re
 import unicodedata
 
-from .computer import command_parts, parse_command, tidy
+from .computer import command_parts, parse_command, quoted_spans, tidy
 from .store import now
 
 FIELDS = {
@@ -256,6 +256,8 @@ def expand_request(store, prompt):
     if parts:
         expanded = [expand_request(store, part) for part in parts]
         return ' en '.join(expanded) if expanded != parts else prompt
+    if quoted_spans(prompt):
+        return prompt  # Quoted destinations and search terms are literal user input.
     request = target_request(prompt)
     if not request:
         return prompt

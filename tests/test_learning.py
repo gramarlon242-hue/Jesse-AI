@@ -53,6 +53,14 @@ class LearningMemory(TestCase):
         self.assertEqual(learning.expand_request(self.store, 'open huiswerk en typ "Hallo  en open\nDrive"'),
                          'open Google Docs en typ "Hallo  en open\nDrive"')
 
+    def test_quoted_words_are_not_aliases_and_keep_words_that_look_like_filler(self):
+        from jesse.computer import parse_command
+
+        learning.learn(self.store, 'met huiswerk bedoel ik Google Docs')
+        for prompt in ('zoek "huiswerk"', 'zoek "huiswerk snel"', 'open "huiswerk"'):
+            self.assertEqual(learning.expand_request(self.store, prompt), prompt)
+        self.assertEqual(parse_command('zoek "huiswerk snel"')[1], 'huiswerk snel')
+
     def test_quoted_meanings_and_malformed_edited_notes(self):
         learning.learn(self.store, 'als ik “mijn schrijfplek” zeg, bedoel ik “Google Docs”.')
         self.assertIn('Google Docs', learning.recall(self.store, 'wat bedoel ik met mijn schrijfplek?'))
