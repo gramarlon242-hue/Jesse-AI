@@ -125,16 +125,16 @@ class LearningInChat(TestCase):
             exam.ask('met huiswerk bedoel ik Google Docs')
             goals = []
 
-            def agent(goal, decide, open_target, check, event):
-                goals.append(goal)
-                open_target('Google Docs')
+            def agent(goal, decide, open_target, check, event, done=()):
+                goals.append((goal, list(done)))
                 with self.assertRaises(ValueError):
-                    open_target('YouTube')
+                    open_target('YouTube')  # still limited to what was asked
                 return 'Gereed.'
 
-            with patch('jesse.engine.run_agent', agent):
+            with patch('jesse.engine.run_agent', agent), patch('jesse.engine.time.sleep'):
                 exam.ask('open huiswerk en klik op Nieuw')
-            self.assertEqual(goals, ['open Google Docs en klik op Nieuw'])
+            # Jesse opens the taught destination himself first; the task loop continues from there.
+            self.assertEqual(goals, [('open Google Docs en klik op Nieuw', ['Google Docs is geopend in Chrome'])])
             self.assertEqual(exam.actions, [('open', 'https://docs.google.com/document/')])
         finally:
             exam.close()

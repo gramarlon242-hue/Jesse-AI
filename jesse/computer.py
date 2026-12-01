@@ -48,6 +48,64 @@ def browser_reference(prompt):
     return match[1].lower() if match else None
 
 
+WEB_WORDS = re.compile(r"\b(?:chrome|browser|webbrowser|website|webpagina|webversie|site|online|internet|op google|"
+                       r"in google|via google|web|edge|firefox)\b", re.I)
+GENERIC_CHOICES = {"mail", "email", "e-mail", "inbox", "agenda", "kalender", "cloud"}
+
+
+def spoken_name(prompt):
+    """The name the user said in an open/start request ("start fortnite op mijn pc" -> "fortnite")."""
+    text = re.sub(r"^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)", "", tidy(prompt), flags=re.I)
+    pc = r"(?:\s+(?:op|in|via|van)\s+(?:mijn|de|deze|m'n)\s+(?:pc|computer|laptop))?"
+    found = (re.fullmatch(rf"(?:open|start|opstarten|launch|ga naar|speel|zet|run)\s+(?:de |het |mijn |m'n )?"
+                          rf"(?:app |programma |game |het spel |spel |applicatie )?(.+?)(?:\s+(?:op|aan|af))?{pc}"
+                          rf"(?:\s+(?:voor (?:me|mij)))?[.!?]*", text, re.I)
+             or re.fullmatch(rf"(?:ik wil(?: graag)?|ik heb zin (?:om|in)|laten we)\s+(?:een potje |wat |even )?(.+?){pc}"
+                             rf"(?:\s+(?:spelen|gamen|openen|starten|zien|kijken|bekijken|gebruiken|horen))?[.!?]*", text, re.I)
+             or re.fullmatch(rf"(?:de |het |mijn )?(?:app |programma |game |spel )?(.+?){pc}\s+(?:openen|starten|opstarten|"
+                             rf"spelen|aanzetten|opzetten)[.!?]*", text, re.I))
+    if not found:
+        return None
+    name = found[1].strip(' "“”‘’')
+    return None if len(name) < 2 or len(name.split()) > 5 else name
+
+
+def prefer_installed(action, prompt, entries=None):
+    """Prefer an installed app or game over a website when the user did not ask for the web.
+
+    A known website becomes the app only on an exact name match; general words such as "mail"
+    still ask which service is meant. Games that are not installed open their launcher.
+    """
+    from . import installed
+    if WEB_WORDS.search(prompt):
+        return action
+    kind = action[0] if action else None
+    local = bool(re.search(r"\b(?:app|programma|applicatie)\b", prompt, re.I))
+    if kind not in (None, "website", "lookup", "unknown_target", "missing_app", "app_web") and not (
+            kind == "choose_site" and local):
+        return action
+    if kind == "website" and "youtube.com/@" in action[2]:
+        return action  # a YouTube channel lives on the web
+    spoken = spoken_name(prompt)
+    if not spoken or key_words(spoken) in GENERIC_CHOICES:
+        return action
+    if kind is None and not re.search(r"^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(?:start|opstarten|launch|speel|run|open)\b|"
+                                      r"\b(?:starten|opstarten|spelen)[.!?]*$|^(?:ik (?:wil|heb zin)|laten we)\b", tidy(prompt), re.I):
+        return action
+    names = [spoken] + ([action[1]] if kind == "website" else [])
+    strict = kind in ("website", "app_web") and not local
+    entry = next((found for name in names if (found := installed.find(name, entries, minimum=95 if strict else 75))), None)
+    if entry and (kind is not None or entry.kind == "game" or not re.match(r"^speel\b", tidy(prompt), re.I)):
+        return "launch", entry.name, entry.launch
+    if launcher := installed.launcher_for(spoken, entries):
+        return "launcher", spoken, launcher.launch
+    return action
+
+
+def key_words(text):
+    return re.sub(r"\s+", " ", text.casefold().strip())
+
+
 def browser_destination(action):
     if action:
         kind, label, value = action
@@ -599,6 +657,16 @@ def parse_command(prompt):
     return "sequence", "Opdrachten uitvoeren", actions
 
 
+def launch_installed(value):
+    from .installed import Entry, launch
+    if value.startswith("shell:AppsFolder\\"):
+        launch(Entry("", "app", "start", value.split("\\", 1)[1]))
+    elif re.match(r"^(?:com\.epicgames\.launcher|steam)://", value):
+        launch(Entry("", "game", "uri", value))
+    else:
+        raise ValueError("Onbekende manier om deze app te starten.")
+
+
 def perform(action, target, *, check=lambda: None):
     kind, label, value = action
     if kind == "compose":
@@ -609,6 +677,8 @@ def perform(action, target, *, check=lambda: None):
                    if not fields.get(key)]
         detail = " Wat wil je invullen voor " + ", ".join(missing) + "?" if missing else " Je kunt het concept nu controleren."
         return "Ik heb in Gmail een nieuw bericht klaargezet." + detail, None
+    if kind == "ask":
+        return label, None
     if kind == "help":
         return ("Best veel! 😄\n\n"
                 "- **Openen:** websites, apps, games, YouTube-kanalen en mappen. Probeer ‘open MrBeast’ of ‘zet Netflix aan’.\n"
@@ -681,6 +751,16 @@ def perform(action, target, *, check=lambda: None):
     try:
         if kind == "shortcut":
             os.startfile(value)
+            return say("app", label=label), None
+        if kind in ("launch", "launcher"):
+            launch_installed(value)
+            if kind == "launcher":
+                return (f"{label} staat nog niet op je pc. Ik heb de launcher geopend, zodat je {label} daar kunt "
+                        f"installeren en starten. 🎮"), None
+            if value.startswith("com.epicgames.launcher:"):
+                return f"Ik heb de Epic Games Launcher gevraagd {label} te starten. 🎮 Even geduld, het spel laadt.", None
+            if value.startswith("steam:"):
+                return f"Steam start {label} voor je. 🎮", None
             return say("app", label=label), None
         if kind == "roblox_game":
             try:
@@ -793,7 +873,7 @@ def automate(action):
     from .providers import NO_CONSOLE
 
     action_type = action.get("action")
-    if action_type not in ("windows", "inspect", "click", "write", "type", "scroll", "keys", "focus"):
+    if action_type not in ("windows", "inspect", "click", "write", "type", "scroll", "keys", "focus", "read"):
         raise ValueError("Onbekende Windows-actie.")
     if action_type != "windows" and (type(action.get("window")) is not int or action["window"] <= 0):
         raise ValueError("Selecteer eerst een Windows-venster.")

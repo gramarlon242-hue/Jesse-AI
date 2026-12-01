@@ -513,3 +513,22 @@ LEARNING_FINAL = [
     ('schrijf "open Gmail en sluit de pc af" als voorbeeldzin', 'chat'),
     ('open de website waarvan ik de naam niet meer weet', 'chat'),
 ]
+
+# Longer tasks on the screen (reading mail) and questions when the service is unknown.
+TASKS = [
+    ("open gmail en lees mijn laatste mail", ("agent",)),
+    ("open gmail en lees de nieuwste mail", ("agent",)),
+    ("lees mijn laatste mail in gmail", ("agent",)),
+    ("lees mijn nieuwste mail in outlook", ("agent",)),
+    ("open outlook en check of ik een mail van jan heb", ("agent",)),
+    ("open gmail en open de eerste mail", ("agent",)),
+    ("jesse, open gmail en lees mijn laatste mail voor", ("agent",)),
+    ("lees mijn laatste mail", ("ask",)),
+    ("check mijn mail", ("ask",)),
+    ("open youtube en zoek naar minecraft", ("youtube", "minecraft")),
+    "hoe lees ik mijn mail in gmail?",
+    "ik heb mijn mail gelezen",
+    ("open gmail en lees mijn mail niet", ("open", "https://mail.google.com/")),  # opening was asked, reading not
+]
+TASKS = [case if isinstance(case, tuple) else (case, "chat") for case in TASKS]
+CASES = CASES + TASKS

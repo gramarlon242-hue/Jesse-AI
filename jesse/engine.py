@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .apps import open_app, web_address
 from . import learning
 from .calculator import calculate
-from .computer import PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
+from .computer import prefer_installed, tidy, PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
 from .web_targets import CHANNELS
@@ -20,7 +20,7 @@ from .youtube import find_video
 from .resolve import RESOLVER, resolve
 from .web_targets import SITE_NAMES, name_key, site_action
 from .desktop_pointer import DesktopPointer, pointer_mode
-from .desktop_agent import interactive_request, run_agent
+from .desktop_agent import MAIL_TASK, interactive_request, mail_service, run_agent
 from .documents import format_for
 from .providers import image_context
 from .tools import TOOLS, Stopped, execute
@@ -427,6 +427,28 @@ def offered_action(store, conversation):
     return offers[-1].strip(" *") if offers else None
 
 
+def understood_as(action):
+    """One short sentence telling the user how Jesse read the request, before acting on it."""
+    kind, label, value = action
+    if kind == "launch":
+        return f"{label} starten als app op je pc."
+    if kind == "launcher":
+        return f"{label} starten; die staat nog niet op je pc, dus eerst de launcher openen."
+    if kind == "youtube_play":
+        return f"{'de nieuwste video' if value == 'newest' else 'een video'} van ‘{label}’ afspelen op YouTube."
+    if kind == "agent":
+        return "een taak in meerdere stappen op je scherm uitvoeren."
+    if kind == "sequence":
+        return f"{len(value)} opdrachten na elkaar uitvoeren."
+    if kind == "website":
+        return f"{label} openen in Chrome."
+    if kind == "lookup":
+        return f"‘{label}’ opzoeken en de echte site openen."
+    if kind in ("youtube_search", "web_search"):
+        return f"zoeken naar ‘{label}’ op {'YouTube' if kind == 'youtube_search' else 'Google'}."
+    return None
+
+
 def play_video(action):
     """('youtube_play', query, 'top'|'newest') -> the concrete video to open, or the best fallback page."""
     _, query, mode = action
@@ -620,11 +642,20 @@ class Engine:
                         computer_action = google_search(previous[0]) if reference == "zoek" else ("website", *previous)
                 else:
                     understood = learning.expand_request(self.store, prompt)
+                    if MAIL_TASK.search(tidy(understood)):
+                        service = mail_service(self.store, understood)
+                        if service and not re.search(r"\b(?:gmail|outlook|hotmail)\b", understood, re.I):
+                            understood = f"{understood.rstrip(' .!?')} in {service}"
                     computer_action = parse_command(understood)
                     if understood != prompt:
                         event('progress', {'text': 'Je opgeslagen betekenis gebruiken…'})
-                    if interactive_request(prompt, computer_action):
-                        computer_action = ("agent", prompt, None)
+                    if interactive_request(understood, computer_action):
+                        computer_action = ("agent", understood, None)
+                    elif MAIL_TASK.search(tidy(understood)):
+                        computer_action = ("ask", "In welke mail kijk ik: Gmail of Outlook? Zeg bijvoorbeeld ‘lees mijn laatste "
+                                           "mail in Gmail’. Zeg je één keer ‘met mail bedoel ik Gmail’, dan onthoud ik dat.", None)
+                    else:
+                        computer_action = prefer_installed(computer_action, understood)
                     if not computer_action and (previous := recent_browser_destination(self.store, conversation)):
                         computer_action = mail_command(prompt, previous[1])
                 if ((not computer_action or computer_action[0] == "unknown_target") and
@@ -661,6 +692,8 @@ class Engine:
             clarification = (clarify_followup(self.store, conversation, prompt)
                              if plain and not computer_action and not calculation else None)
             if computer_action:
+                if meaning := understood_as(computer_action):
+                    event("step", {"text": "Ik begrijp: " + meaning, "stage": 1})
                 self.store.write("UPDATE tasks SET tool='computer' WHERE id=?", task)
                 result, artifact = self.desktop_plan(job, computer_action, event)
             elif repeat:
@@ -861,8 +894,8 @@ class Engine:
             event("navigate", {"view": "chat", "text": "Resultaat terugbrengen naar de chat", "stage": 5})
         return result, artifact
 
-    def interactive_task(self, job, event):
-        goal = learning.expand_request(self.store, job['prompt'])
+    def interactive_task(self, job, event, goal=None):
+        goal = goal or learning.expand_request(self.store, job['prompt'])
         personal = learning.instruction(learning.context(self.store, job['prompt']))
 
         def decide(instruction, payload, screenshot):
@@ -898,12 +931,31 @@ class Engine:
             result, _ = self.desktop_step(job, action, event)
             return result
 
+        done = []
+        first = re.split(r"\s+(?:en(?:\s+dan)?|daarna|vervolgens)\s+|,\s*", goal, maxsplit=1)[0]
+        opening = parse_command(first) if re.match(r"^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(?:open|start|ga naar)\b",
+                                                   tidy(first), re.I) else None
+        service = re.search(r"\b(gmail|outlook|hotmail)\b", goal, re.I)
+        if not opening and service:
+            opening = parse_command("open " + service[1])
+        if opening and opening[0] in ("website", "program", "folder", "app", "app_web", "shortcut", "lookup"):
+            # The obvious first step is done directly; the model continues from there.
+            opening = prefer_installed(opening, first)
+            if opening[0] == "lookup":
+                opening = resolve(self.store, opening[1], ask=lambda wanted: self.ask_destination(job, wanted))
+            event("step", {"text": f"Stap 0 · {opening[1]} openen", "stage": 3})
+            self.desktop_step(job, opening, event)
+            done.append(f"{opening[1]} is geopend" + (" in Chrome" if opening[0] == "website" else ""))
+            for _ in range(5):  # give the app or page a moment to appear; the loop can still wait longer
+                self.check(job)
+                time.sleep(0.3)
+
         with self.pointer.during("follow"):
-            return run_agent(goal, decide, open_target, lambda: self.check(job), event)
+            return run_agent(goal, decide, open_target, lambda: self.check(job), event, done=done)
 
     def desktop_plan(self, job, action, event):
         if action[0] == "agent":
-            return self.interactive_task(job, event), None
+            return self.interactive_task(job, event, action[1]), None
         if action[0] != "sequence":
             return self.desktop_step(job, action, event)
         results, artifact = [], None
@@ -957,6 +1009,9 @@ class Engine:
                     ], publish=False)
                     results.append(result)
                     continue
+                if kind in ("website", "lookup"):
+                    step = prefer_installed(step, "open " + label)
+                    kind = step[0]
                 if kind == "lookup":
                     event("progress", {"text": f"‘{label}’ opzoeken…"})
                     step = resolve(self.store, label, ask=lambda wanted: self.ask_destination(job, wanted))
@@ -1024,7 +1079,7 @@ class Engine:
                 raise RuntimeError(str(exc)) from exc
             computer_action = ("website", label, address)
             kind, label, value = computer_action
-        action = ("Bestemming verduidelijken" if kind in ("choose_site", "unknown_target", "missing_app", "dismiss") else
+        action = ("Bestemming verduidelijken" if kind in ("choose_site", "unknown_target", "missing_app", "dismiss", "ask") else
                   "Screenshot maken" if kind == "capture" else
                   "Computeracties uitleggen" if kind == "help" else f"{label} openen")
         event("step", {"text": action, "stage": 4})

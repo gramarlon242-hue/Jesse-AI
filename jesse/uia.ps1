@@ -168,6 +168,41 @@ try {
     if ($null -ne $inputData.expected_title -and $window.Current.Name -ne $inputData.expected_title) {
         throw 'Dit venster is veranderd sinds de laatste waarneming. Bekijk het opnieuw.'
     }
+    if ($inputData.action -eq 'read') {
+        # The text of the main document (an opened e-mail, article or file), else the visible text labels.
+        $windowArea = $window.Current.BoundingRectangle
+        $documentType = New-Object Windows.Automation.PropertyCondition(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Document)
+        $best = $null; $bestArea = 0
+        foreach ($document in @($window.FindAll([Windows.Automation.TreeScope]::Subtree, $documentType))) {
+            $box = $document.Current.BoundingRectangle
+            if ($box.IsEmpty -or (!$windowArea.IsEmpty -and !$windowArea.IntersectsWith($box))) { continue }
+            if ($box.Width * $box.Height -gt $bestArea) { $best = $document; $bestArea = $box.Width * $box.Height }
+        }
+        $text = ''
+        $textPattern = $null
+        if ($null -ne $best -and $best.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$textPattern)) {
+            try { $text = [string]$textPattern.DocumentRange.GetText(20000) } catch { $text = '' }
+        }
+        if (!$text.Trim()) {
+            $parts = New-Object System.Collections.Generic.List[string]
+            $total = 0
+            foreach ($node in @($window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))) {
+                try { $info = $node.Current } catch { continue }
+                if ($info.IsPassword -or $info.IsOffscreen -or !$info.Name) { continue }
+                if ($info.ControlType -notin @([Windows.Automation.ControlType]::Text, [Windows.Automation.ControlType]::Hyperlink,
+                        [Windows.Automation.ControlType]::ListItem, [Windows.Automation.ControlType]::DataItem,
+                        [Windows.Automation.ControlType]::Header, [Windows.Automation.ControlType]::Edit)) { continue }
+                $box = $info.BoundingRectangle
+                if ($box.IsEmpty -or (!$windowArea.IsEmpty -and !$windowArea.IntersectsWith($box))) { continue }
+                $parts.Add($info.Name); $total += $info.Name.Length
+                if ($total -gt 20000) { break }
+            }
+            $text = $parts -join "`n"
+        }
+        Write-Result @{ text = $text.Substring(0, [Math]::Min(20000, $text.Length)); title = $window.Current.Name }
+        exit
+    }
     if ($inputData.action -in @('focus', 'type', 'scroll', 'keys')) {
         $null = [JessePointer]::FocusWindow([IntPtr][long]$inputData.window)
         Start-Sleep -Milliseconds 120
