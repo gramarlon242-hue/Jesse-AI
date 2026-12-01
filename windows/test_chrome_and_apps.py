@@ -14,6 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # page titles can hold any character
 from jesse import installed
 from jesse.chrome import open_chrome
 from jesse.computer import automate
