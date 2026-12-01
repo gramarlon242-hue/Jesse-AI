@@ -92,6 +92,43 @@ def google_search(label):
     return "web_search", label, "https://www.google.com/search?" + urlencode({"q": label})
 
 
+VIDEO = r"video|videootje|filmpje|clip|clipje|vid|vlog|aflevering|liedje|nummer|lied|song|track|muziekje"
+VIDEOS = r"video'?s|filmpjes|clips|vlogs|afleveringen|liedjes|nummers|songs"
+NEWEST = r"nieuwste|laatste|nieuwe|recentste|meest recente|newest|latest"
+
+
+def youtube_play(query, newest=False):
+    """Play one concrete video; the engine finds it (jesse/youtube.py) and falls back to a search."""
+    return "youtube_play", query.strip(' "“”‘’.,!?'), "newest" if newest else "top"
+
+
+def play_request(text):
+    """'open een video van mrbeast op youtube', 'zet het nieuwste filmpje van X op', 'speel iets van Taylor Swift'."""
+    text = re.sub(r"^(?:open|ga naar|start)\s+(?:youtube|yt)\s+(?:en\s+(?:dan\s+)?)?", "", text, flags=re.I)
+    # "laat me een filmpje van X zien", "ik wil een video van X kijken": the verb comes last.
+    text = re.sub(r"^(?:laat (?:me|mij)|ik wil(?: graag)?|ik zou graag|mag ik)\s+(.+?)\s+(?:zien|kijken|bekijken|horen|luisteren)([.!?]*)$",
+                  r"toon \1\2", text, flags=re.I)
+    verb = r"(?:open|speel|zet|start|kijk|bekijk|toon|draai|laat(?: (?:me|mij))? (?:zien|horen)|play|watch)"
+    tail = r"(?:\s+(?:op|via|in|on)\s+(?:youtube|yt))?(?:\s+(?:af|op|aan|voor (?:me|mij)))?[.!?]?"
+    one = re.fullmatch(rf"{verb}\s+(?:(?:een|de|het|ne|nen|'n|die|dat|eens|is)\s+)*(?:({NEWEST})\s+)?(?:(?:{VIDEO})\s+)"
+                       rf"(van|met|over|door)\s+(.+?){tail}", text, re.I)
+    if one:  # "de nieuwste video van X" is X's newest upload; "een nieuwe video over vulkanen" is just a video
+        return youtube_play(one[3], newest=bool(one[1]) and one[2].casefold() == "van")
+    named = re.fullmatch(rf"{verb}\s+(?:het|dat|een|de)\s+(?:nummer|liedje|lied|song|track|video|filmpje|clip)\s+"
+                         rf"(?!van\b|met\b|over\b)(.+?){tail}", text, re.I)
+    if named:
+        return youtube_play(named[1])
+    some = re.fullmatch(rf"{verb}\s+(?:iets|wat|een beetje|wat muziek|muziek|een liedje|een nummer)\s+(?:van|met)\s+(.+?){tail}",
+                        text, re.I)
+    if some:
+        return youtube_play(some[1])
+    on_youtube = re.fullmatch(r"(?:speel|zet|draai|play)\s+(?!(?:iets|wat|een|de|het)\b)(.+?)\s+(?:op|via|on)\s+(?:youtube|yt)"
+                              r"(?:\s+(?:af|op|aan))?[.!?]?", text, re.I)
+    if on_youtube and not re.search(rf"\b(?:{VIDEOS})\b", on_youtube[1], re.I):
+        return youtube_play(on_youtube[1])
+    return None
+
+
 def youtube_search(label):
     label = core_target(label)
     return "youtube_search", label, "https://www.youtube.com/results?" + urlencode({"search_query": label})
@@ -219,6 +256,8 @@ def single_command(prompt):
     search = re.fullmatch(r"zoek (.+?) (?:op|in|via) google(?: chrome)?[.?!]?", text, re.I)
     if search:
         return google_search(search[1])
+    if not re.search(r"\b(?:niet|geen)\b", text, re.I) and (play := play_request(text)):
+        return play
     youtube = (re.fullmatch(r"(?:zoek|speel|zet|kijk|bekijk|play|watch|search)\s+(?:naar\s+)?(.+?)\s+(?:op|via|in|on)\s+"
                             r"(?:de\s+)?(?:youtube|yt)(?:\s+(?:op|af|aan))?[.!?]?", text, re.I)
                or re.fullmatch(r"(?:open|ga naar|start)\s+(?:youtube|yt)\s+(?:en\s+)?(?:zoek|speel|zet|kijk|bekijk)\s+"
@@ -518,7 +557,7 @@ def parse_command(prompt):
         return None
     # Preserve the existing combined commands for YouTube, Roblox and Chrome.
     combined = single_command(prompt)
-    if len(parts) == 2 and combined and combined[0] in ("youtube_search", "roblox_game", "roblox_search"):
+    if len(parts) == 2 and combined and combined[0] in ("youtube_search", "youtube_play", "roblox_game", "roblox_search"):
         return combined
     if len(parts) == 2 and re.fullmatch(rf"(?:open|start)\s+(?:de |mijn )?{BROWSER}", tidy(parts[0]), re.I):
         return single_command(parts[1])
@@ -646,7 +685,8 @@ def perform(action, target, *, check=lambda: None):
             return f"Ik heb op Roblox gezocht naar ‘{label}’ en de resultaten in Chrome geopend.", None
         if kind in ("web_search", "youtube_search", "lucky", "website"):
             open_chrome(value)
-            return say(kind, label=label), None
+            playing = kind == "website" and value.startswith("https://www.youtube.com/watch?v=")
+            return say("video" if playing else kind, label=label), None
         root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         if kind == "program":
             app = root / ("explorer.exe" if value == "explorer.exe" else "System32/" + value)

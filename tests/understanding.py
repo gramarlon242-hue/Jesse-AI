@@ -32,6 +32,8 @@ def outcome(action, tool):
         return ("open", value)
     if kind in ("lookup", "lucky"):
         return ("lookup", label.casefold())
+    if kind == "youtube_play":
+        return ("play", label.casefold()) if value == "top" else ("play", label.casefold(), "newest")
     if kind == "youtube_search":
         return ("youtube", label.casefold())
     if kind == "web_search":
@@ -53,9 +55,9 @@ def matches(got, expected):
     if got == expected:
         return True
     if isinstance(got, tuple) and isinstance(expected, tuple) and got[0] == expected[0] and got[0] in (
-            "youtube", "google", "lookup"):
+            "youtube", "google", "lookup", "play"):
         want, have = words(expected[1]), words(got[1])
-        return set(want) <= set(have) and len(have) <= len(want) + 2
+        return set(want) <= set(have) and len(have) <= len(want) + 2 and got[2:] == expected[2:]
     return False
 
 
@@ -109,6 +111,7 @@ class Exam:
         for target, replacement in (("jesse.engine.run_agent", agent), ("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
                                     ("jesse.engine.execute", execute), ("jesse.engine.Engine.infer", infer),
                                     ("jesse.engine.resolve", lambda store, name, ask=None: ("lookup", name, None)),
+                                    ("jesse.engine.play_video", lambda action: action),
                                     ("jesse.computer.installed_shortcut", lambda *a, **k: None)):
             self.stack.enter_context(patch(target, replacement))
 

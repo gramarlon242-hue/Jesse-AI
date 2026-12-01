@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.7.14
+
+- Jesse speelt video's echt af. Bij ‘open een video van mrbeast op youtube’, ‘zet het nieuwste filmpje van ishowspeed op’, ‘speel iets van taylor swift’ en ‘speel het nummer blinding lights’ zoekt hij zelf de juiste video op YouTube en opent die direct, zonder een lijst met resultaten. Shorts worden overgeslagen. ‘Nieuwste’ gebruikt het tabblad Video's van het kanaal. Lukt opzoeken niet, bijvoorbeeld zonder internet, dan opent hij het kanaal of de zoekresultaten. ‘Zoek …’ en meervouden als ‘filmpjes van honden’ tonen nog steeds de lijst.
+- Scrollen werkt op Windows. Jesse beweegt de cursor naar het scrollbare deel van het venster en scrollt daar, in plaats van aan de rand van het venster.
+- Jesse ziet alleen bedieningselementen die echt binnen het venster liggen. Weggescrolde knoppen probeert hij niet meer aan te klikken.
+- Elementen zonder klikpunt mikt hij nu op hun midden.
+- De echte Windows-test gebruikt een WPF-venster dat zijn bediening doorgeeft zoals gewone apps. Focus, velden invullen, typen, sneltoetsen, klikken met de echte muis, scrollen en schermafbeeldingen slagen op een Windows-runner.
+
 ## 0.7.13
 
 - Jesse haalt namen en onderwerpen uit video-, muziek- en siteomschrijvingen. De planner geeft actie, doel en soort gestructureerd terug en controleert het doel tegen de gebruikersvraag.

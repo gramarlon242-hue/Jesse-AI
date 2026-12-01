@@ -14,6 +14,8 @@ from .calculator import calculate
 from .computer import PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
+from .web_targets import CHANNELS
+from .youtube import find_video
 from .resolve import RESOLVER, resolve
 from .web_targets import SITE_NAMES, name_key, site_action
 from .desktop_pointer import DesktopPointer, pointer_mode
@@ -419,6 +421,20 @@ def offered_action(store, conversation):
     return offers[-1].strip(" *") if offers else None
 
 
+def play_video(action):
+    """('youtube_play', query, 'top'|'newest') -> the concrete video to open, or the best fallback page."""
+    _, query, mode = action
+    key = name_key(query)
+    handle = next((f"@{h}" for name, (h, aliases) in CHANNELS.items()
+                   if key in {name_key(name), *(name_key(alias) for alias in aliases)}), None)
+    found = find_video(query, newest=mode == "newest", channel=handle)
+    if found:
+        return found
+    if handle:
+        return "website", f"{query} op YouTube", f"https://www.youtube.com/{handle}" + ("/videos" if mode == "newest" else "")
+    return youtube_search(query)
+
+
 def recent_browser_destination(store, conversation):
     entries = store.query(
         "SELECT e.value FROM events e JOIN tasks t ON t.id=e.task "
@@ -620,6 +636,9 @@ class Engine:
                     name = computer_action[1]
                     event("progress", {"text": f"‘{name}’ opzoeken…"})
                     computer_action = resolve(self.store, name, ask=lambda wanted: self.ask_destination(job, wanted))
+                if computer_action and computer_action[0] == "youtube_play":
+                    event("progress", {"text": f"Video van ‘{computer_action[1]}’ zoeken…"})
+                    computer_action = play_video(computer_action)
             calculation = conversation_calculation(self.store, conversation, prompt) if plain and not computer_action else None
             clarification = (clarify_followup(self.store, conversation, prompt)
                              if plain and not computer_action and not calculation else None)
@@ -921,6 +940,9 @@ class Engine:
                 if kind == "lookup":
                     event("progress", {"text": f"‘{label}’ opzoeken…"})
                     step = resolve(self.store, label, ask=lambda wanted: self.ask_destination(job, wanted))
+                if kind == "youtube_play":
+                    event("progress", {"text": f"Video van ‘{label}’ zoeken…"})
+                    step = play_video(step)
                 result, created = self.desktop_step(job, step, event,
                                                     artifact_id=uuid.uuid4().hex if kind == "capture" else None)
                 results.append(result)

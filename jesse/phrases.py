@@ -15,6 +15,12 @@ LINES = {
         "Gedaan! {label} is open.",
         "Zo, {label} staat open. Wat gaan we daar doen? 😄",
     ),
+    "video": (
+        "▶️ ‘{label}’ speelt af in Chrome. Veel kijkplezier!",
+        "Daar gaat ie: ‘{label}’ staat op! 🍿",
+        "Ik heb ‘{label}’ voor je opgezet.",
+        "Komt eraan: ‘{label}’ speelt nu af. ▶️",
+    ),
     "lucky": (
         "Ik heb {label} voor je opgezocht en meteen de beste treffer geopend. 🎯",
         "{label}? Gevonden! Ik heb het beste resultaat in Chrome geopend.",

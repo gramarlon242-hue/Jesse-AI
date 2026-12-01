@@ -18,7 +18,7 @@ class UnderstandsEverydayRequests(TestCase):
         channel = ("website", "MrBeast op YouTube", "https://www.youtube.com/@MrBeast")
         with patch("jesse.computer.installed_shortcut", return_value=None):
             for prompt in ("open mrbeast", "open Mr Beast", "kun je mrbeast openen?", "ik wil mrbeast kijken",
-                           "start mrbeast", "zet mrbeast op youtube", "ga naar mrbeast"):
+                           "start mrbeast", "ga naar mrbeast"):
                 with self.subTest(prompt=prompt):
                     self.assertEqual(parse_command(prompt), channel)
             self.assertEqual(parse_command("zet netflix aan")[1], "Netflix")
@@ -26,7 +26,9 @@ class UnderstandsEverydayRequests(TestCase):
             self.assertEqual(parse_command("open twitter")[2], "https://x.com/")
 
     def test_youtube_searches(self):
-        for prompt in ("zoek katten op youtube", "speel katten op YouTube", "open youtube en zoek katten",
+        self.assertEqual(parse_command("zet mrbeast op youtube"), ("youtube_play", "mrbeast", "top"))
+        self.assertEqual(parse_command("speel katten op YouTube"), ("youtube_play", "katten", "top"))
+        for prompt in ("zoek katten op youtube", "open youtube en zoek katten",
                        "zoek op youtube naar katten"):
             with self.subTest(prompt=prompt):
                 self.assertEqual(parse_command(prompt),
