@@ -291,10 +291,30 @@ def tidy(prompt):
     return re.sub(r"\s+([.!?]+)$", r"\1", text)
 
 
+def capability_question(text):
+    """Generic abilities and personal habits do not ask for a desktop action."""
+    text = text.strip().rstrip('?.!').strip().replace('’', "'")
+    if re.match(r'^(?:speel|kijk|luister|gebruik|bezoek|open)\s+(?:je|jij)\s+'
+                r'(?:ook|graag|vaak|soms|weleens|wel eens|altijd)\b', text, re.I):
+        return True
+    return bool(re.fullmatch(
+        r'(?:kan|kun)\s+(?:je|jij)\s+(?:(?:ook|zelf|eigenlijk|überhaupt)\s+)*'
+        r'(?:games|spellen|spelletjes|videospellen|apps|programma\x27s|programmas|bestanden|documenten|'
+        r'pdf\x27s|pdfs|pdf|mappen|websites|video\x27s|videos|muziek)\s+'
+        r'(?:openen|lezen|bewerken|maken|besturen|starten|spelen|bekijken|afspelen)', text, re.I))
+
+
 def single_command(prompt):
     text = tidy(prompt)
-    if re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
+    if capability_question(text) or re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
         return None
+    reading = (re.fullmatch(r'lees\s+(?:(?:het|de|mijn)\s+)?(?:(?:bestand|document|pdf)\s+)?(.+?)[?!]?', text, re.I)
+               or re.fullmatch(r'vat\s+(?:(?:het|de|mijn)\s+)?(?:(?:bestand|document|pdf)\s+)?(.+?)\s+samen[.!?]?', text, re.I))
+    if reading and not re.search(r'\b(?:niet|geen)\b', text, re.I):
+        value = re.sub('["“”]', '', reading[1]).strip()
+        if re.fullmatch(r'(?:[A-Za-z]:[\\/])?[^:*?"<>|]+\.(?:pdf|docx|xlsx|pptx|txt|md|csv|json|html|log)'
+                        r'(?:\s+(?:uit|in|op) (?:mijn |de |het )?(?:downloads|documenten|bureaublad))?', value, re.I):
+            return 'read_file', 'Document lezen', value
     if re.fullmatch(r"(?:wat (?:kun|kan) j(?:e|ij) (?:allemaal|eigenlijk|zoal|precies)(?: doen)?|wat (?:kun|kan) j(?:e|ij) doen|"
                     r"wat zijn je (?:functies|mogelijkheden)|help|hulp|what can you do)[?!.]?", text, re.I):
         return "help", "Computer", None
@@ -435,6 +455,16 @@ def single_command(prompt):
         return "folder", "Schijf " + letter, letter + ":\\"
     if re.match(r'^["“]?[A-Za-z]:[\\/]', target):
         return "open_path", "Bestand of map", target
+    # A local document name is not a website or a Google query.
+    file_target = re.sub(r'^(?:(?:het|de|mijn)\s+)?(?:bestand|document|pdf(?:-bestand)?)\s+', '', target, flags=re.I)
+    file_target = re.sub('["“”]', '', file_target).strip().rstrip('?!')
+    file_match = re.fullmatch(r'([^/\\:*?"<>|]+\.(?:pdf|docx|xlsx|pptx|txt|md|csv|json|log))'
+                             r'(?:\s+(?:uit|in|op) (?:mijn |het |de )?(downloads|documenten|bureaublad))?',
+                             file_target, re.I)
+    if file_match:
+        if file_match[2]:
+            return 'open_path', 'Bestand', file_target
+        return 'ask', f'Waar staat {file_match[1]}? Geef bijvoorbeeld “{file_match[1]} uit Downloads” of het volledige pad.', None
     target = re.sub(r"\s+(?:(?:voor (?:me|mij)\s+)?(?:op(?:zoeken|zoekt)|zoeken|vinden)(?:\s+en)?)$", "", target, flags=re.I)
     page = re.fullmatch(r"(?:(?:de|het|een|hun|zijn|haar|mijn)\s+)?(?:officiële\s+|officiele\s+)?"
                         r"(?:site|website|webpagina|pagina|webshop|app|homepage)\s+van\s+(.+)", target, re.I)
@@ -704,9 +734,14 @@ def perform(action, target, *, check=lambda: None):
                     names.append("… (meer bestanden in deze map)")
                 return (str(path) + "\n" + "\n".join(names) if entries else f"{path} is leeg."), None
             if not path.is_dir() and path.suffix.lower() not in (
-                ".txt", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".mp4", ".docx", ".xlsx", ".pptx"
+                ".txt", ".md", ".csv", ".json", ".log", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".mp4", ".docx", ".xlsx", ".pptx"
             ):
                 return "Deze bestandsextensie kan ik vanuit Chat niet openen.", None
+            check()
+            if path.suffix.lower() == '.pdf' and path.is_file():
+                from .chrome import open_pdf
+                open_pdf(path)
+                return f'Ik heb Google Chrome gevraagd {path.name} te openen.', None
             os.startfile(str(path))
             return f"Ik heb Windows gevraagd {path.name} te openen.", None
         except (ValueError, OSError) as exc:

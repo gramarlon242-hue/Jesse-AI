@@ -145,6 +145,7 @@ h2 { font-size: 13px; margin: 0; }
 .artifact img { max-width: min(100%, 512px); height: auto; border-radius: 10px; }
 .artifact audio { max-width: 100%; }
 .attachment-preview { display: block; width: auto; height: 52px; margin-bottom: 5px; border-radius: 6px; }
+.document-preview { display: block; width: 100%; min-width: 260px; height: 420px; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
 .typing { display: flex; align-items: center; gap: 5px; width: max-content; padding: 10px 12px; border-radius: 12px; background: var(--accent-subtle); }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: typing-dot 1.2s ease-in-out infinite; }
 .typing span:nth-child(2) { animation-delay: .15s; }

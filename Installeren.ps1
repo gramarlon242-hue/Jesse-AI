@@ -82,6 +82,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Ollama kon $model niet downloaden." }
     }
 
+    & $python -m pip install --user --require-hashes -r (Join-Path $PSScriptRoot 'requirements.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'De lokale PDF-lezer kon niet worden geïnstalleerd.' }
     New-Item -ItemType Directory -Path $app -Force | Out-Null
     Copy-Item -Path (Join-Path $PSScriptRoot 'jesse') -Destination $app -Recurse -Force
     Copy-Item -Path (Join-Path $PSScriptRoot 'Start-Jesse.ps1') -Destination $app -Force

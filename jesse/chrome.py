@@ -32,6 +32,17 @@ def open_chrome(address):
     url = urlsplit(address)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
         raise ValueError("Gebruik een geldig HTTP- of HTTPS-adres voor Chrome.")
+    launch_chrome(address)
+
+
+def open_pdf(path):
+    path = Path(path)
+    if not path.is_absolute() or path.suffix.casefold() != '.pdf' or not path.is_file():
+        raise ValueError('Kies een bestaand lokaal PDF-bestand.')
+    launch_chrome(path.as_uri())
+
+
+def launch_chrome(address):
     executable = chrome_path()
     if executable is None:
         raise ValueError("Google Chrome is niet geïnstalleerd of kan niet worden gevonden.")

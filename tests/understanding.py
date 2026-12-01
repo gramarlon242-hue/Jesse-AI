@@ -44,8 +44,8 @@ def outcome(action, tool):
         return (kind, label)
     if kind in ("choose_site", "unknown_target", "missing_app", "ask"):
         return ("ask",)
-    if kind == "recycle":
-        return ("recycle", value.casefold())
+    if kind in ("recycle", 'read_file'):
+        return (kind, value.casefold())
     if kind in ("help", "capture", "shutdown", "windows", "agent"):
         return (kind,)
     return (kind, label)
@@ -109,6 +109,10 @@ class Exam:
             exam.decided = ("action", ("agent", goal, None))  # after any opening step Jesse did first
             return "ok"
 
+        def read_document(engine, job, value, event):
+            exam.decided = ('action', ('read_file', 'Document lezen', value))
+            raise RuntimeError('exam')  # Observe the request, never read an actual file during the exam.
+
         original = Engine.infer
 
         def infer(engine, job, candidates, messages, *, structured=False, publish=True, think=False, max_tokens=None):
@@ -117,6 +121,7 @@ class Exam:
             return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think, max_tokens=max_tokens)
 
         for target, replacement in (("jesse.engine.run_agent", agent), ("jesse.engine.Engine.mail_task", mail_task), ("jesse.engine.pause", lambda seconds: None), ("jesse.mail_task.pause", lambda seconds: None), ("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
+                                    ('jesse.engine.Engine.read_local_document', read_document),
                                     ("jesse.engine.execute", execute), ("jesse.engine.Engine.infer", infer),
                                     ("jesse.engine.resolve", lambda store, name, ask=None: ("lookup", name, None)),
                                     ("jesse.engine.play_video", lambda action: action),
