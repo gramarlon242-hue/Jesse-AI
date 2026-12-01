@@ -32,7 +32,9 @@ WRITE_PROMPT = """Je schrijft een e-mail namens de gebruiker. Geef JSON met "ond
 een passende aanhef met de naam van de ontvanger als die bekend is, de inhoud, een groet en de naam van de gebruiker
 als die in de context staat. Gebruik de opgezochte feiten letterlijk waar ze nodig zijn en verzin geen andere feiten,
 afspraken, adressen of namen. Geen placeholders tussen haakjes. Kort en duidelijk, tenzij om een lange mail gevraagd is.
-Een vraag aan de ontvanger stel je als vraag; je beantwoordt die niet zelf."""
+Een vraag aan de ontvanger stel je als vraag; je beantwoordt die niet zelf.
+"onderwerp" is kort en concreet (hoogstens 6 woorden), zoals "Openingsuren van de bib", nooit een zin die met "over" begint.
+Zijn er geen opgezochte feiten, beweer dan niet dat je iets hebt opgezocht of dat er informatie onder staat."""
 QUERY_PROMPT = """Maak één korte zoekopdracht voor een zoekmachine om op te zoeken wat deze e-mail nodig heeft.
 Geef JSON {"zoekopdracht": "..."}. Gebruik de woonplaats uit de context bij plaatselijke dingen (een bib, een winkel)."""
 FACTS_PROMPT = """Je krijgt zoekresultaten. Haal er alleen de feiten uit die deze e-mail nodig heeft.
@@ -299,7 +301,8 @@ def run_mail_task(request, *, store, think, write, open_compose, automate, check
         if not facts:
             event("progress", {"text": "🤔 Ik vond niets betrouwbaars; ik schrijf de mail zonder opgezochte feiten."})
     event("progress", {"text": "✍️ De mail schrijven…"})
-    draft = write({"ontvanger": request["to"], "onderwerp_van_de_mail": request["topic"], "toon": request["tone"],
+    topic = re.sub(r"^(?:over|met)\s+", "", request["topic"], flags=re.I)
+    draft = write({"ontvanger": request["to"], "waar_de_mail_over_gaat": topic, "toon": request["tone"],
                    "naam_gebruiker": name, "opgezochte_feiten": facts})
     event("progress", {"text": f"📬 {service} openen met je mail…"})
     open_compose(compose_address(service, address or "", draft["onderwerp"], draft["tekst"]))

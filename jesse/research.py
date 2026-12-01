@@ -3,6 +3,7 @@
 Uses DuckDuckGo's plain HTML results and the text of the best pages, with the standard library only.
 The language model may only use what was found here; the source address travels along.
 """
+import base64
 import re
 from html import unescape
 from html.parser import HTMLParser
@@ -51,6 +52,29 @@ def results(html):
     return found
 
 
+def bing_results(html):
+    """Organic results from a Bing page: [{title, url, snippet}] (Bing wraps addresses in a redirect)."""
+    found = []
+    for block in re.findall(r'<li class="b_algo"(.*?)</li>', html, re.S):
+        link = re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not link:
+            continue
+        address = unescape(link[1])
+        wrapped = parse_qs(urlsplit(address).query).get("u", [""])[0] if "bing.com/ck/" in address else ""
+        if wrapped.startswith("a1"):
+            try:
+                encoded = wrapped[2:]
+                address = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode("utf-8")
+            except ValueError:
+                continue
+        host = urlsplit(address).hostname or ""
+        if not address.startswith(("http://", "https://")) or host.endswith(SKIP_HOSTS + ("bing.com", "microsoft.com")):
+            continue
+        snippet = re.search(r'<p[^>]*>(.*?)</p>', block, re.S)
+        found.append({"title": plain(link[2]), "url": address, "snippet": plain(snippet[1]) if snippet else ""})
+    return found
+
+
 def plain(fragment):
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", fragment))).strip()
 
@@ -91,16 +115,28 @@ def page_text(html, limit=6000):
     return text[:limit]
 
 
-def search(query, fetcher=fetch):
-    try:
-        html = fetcher("https://html.duckduckgo.com/html/?" + urlencode({"q": query, "kl": "be-nl"}))
-    except (URLError, OSError, ValueError):
-        return []
-    return results(html)
+ENGINES = (
+    ("https://html.duckduckgo.com/html/?", {"kl": "be-nl"}, results),
+    ("https://www.bing.com/search?", {"setlang": "nl", "cc": "BE"}, bing_results),
+)
 
 
-def gather(query, fetcher=fetch, pages=2):
+def search(query, fetcher=None):
+    """Results from the first search engine that answers; a second engine covers a refusal or empty page."""
+    fetcher = fetcher or fetch
+    for base, extra, parse in ENGINES:
+        try:
+            found = parse(fetcher(base + urlencode({"q": query, **extra})))
+        except (URLError, OSError, ValueError):
+            continue
+        if found:
+            return found
+    return []
+
+
+def gather(query, fetcher=None, pages=2):
     """Search and read the best pages: {"query", "sources": [{title, url, snippet, text}]}."""
+    fetcher = fetcher or fetch
     found = search(query, fetcher)[:6]
     for source in found[:pages]:
         try:

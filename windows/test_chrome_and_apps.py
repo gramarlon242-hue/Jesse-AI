@@ -132,6 +132,13 @@ def compose_flow():
 def research_smoke():
     """Live web lookup on the runner (informational: search engines may limit automated visitors)."""
     from jesse import research
+    from urllib.parse import urlencode
+    for base, extra, parse in research.ENGINES:
+        try:
+            html = research.fetch(base + urlencode({"q": "openingsuren bibliotheek De Krook Gent", **extra}))
+            print(f"{base[:35]}: {len(html)} chars, {len(parse(html))} results; start: {html[:160]!r}", flush=True)
+        except Exception as exc:  # informational: which engines answer this runner
+            print(f"{base[:35]}: {type(exc).__name__}: {exc}", flush=True)
     found = research.gather("openingsuren bibliotheek De Krook Gent", pages=1)
     print("Research sources:", [(source["title"][:50], source["url"][:60]) for source in found["sources"][:4]], flush=True)
     if found["sources"]:

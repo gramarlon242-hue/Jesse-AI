@@ -35,6 +35,15 @@ class LooksThingsUp(TestCase):
         self.assertEqual(research.emails_in(gathered), ["info@bibgent.be"])
         self.assertIn("bibgent.be/openingsuren", research.material(gathered))
 
+    def test_second_engine_when_the_first_gives_nothing(self):
+        import base64
+        url = "https://www.dekrook.be/bezoek"
+        code = "a1" + base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+        bing = (f'<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=x&amp;u={code}&amp;ntb=1">Bezoek '
+                '<strong>De Krook</strong></a></h2><p class="b_lineclamp2">Open van 10 tot 19 uur.</p></li>')
+        found = research.search("bib", fetcher=lambda address: "<html>geen resultaten</html>" if "duckduckgo" in address else bing)
+        self.assertEqual(found, [{"title": "Bezoek De Krook", "url": url, "snippet": "Open van 10 tot 19 uur."}])
+
     def test_offline_search_finds_nothing(self):
         from urllib.error import URLError
 
