@@ -155,9 +155,12 @@ class ThinksAndLooksThingsUp(TestCase):
             if options.get("thinking"):
                 options["thinking"]("Eerst de stappen op een rij…")
             yield "Omdat blauw licht meer verstrooid wordt."
-        self.assertIn("blauw", self.run_chat("Waarom is de lucht blauw?", stream))
+        self.assertIn("blauw", self.run_chat("Waarom is de lucht blauw?", stream, mode='balanced'))
         self.assertIn("thinking", calls[0])
         self.assertGreater(calls[0]["max_tokens"], 768)
+        calls.clear()
+        self.run_chat("Waarom is de lucht blauw?", stream, device='Vulkan', mode='auto')
+        self.assertNotIn('thinking', calls[0])
         calls.clear()
         self.run_chat("Waarom is de lucht blauw?", stream, device="CPU")
         self.assertNotIn("thinking", calls[0])  # minutes on a processor: answer straight away

@@ -151,16 +151,22 @@ def steam_games(root=None):
     return found
 
 
-_cache = {"time": 0.0, "entries": []}
+_cache = {"time": None, "entries": []}
 _lock = threading.Lock()
 
 
 def index(refresh=False):
     with _lock:
-        if refresh or not _cache["entries"] or time.monotonic() - _cache["time"] > CACHE_SECONDS:
+        if refresh or _cache['time'] is None or time.monotonic() - _cache["time"] > CACHE_SECONDS:
             entries = [*epic_games(), *steam_games(), *start_apps()] if os.name == "nt" else []
             _cache.update(time=time.monotonic(), entries=entries)
         return list(_cache["entries"])
+
+
+def warmup():
+    """Read the installed-app catalog while the desktop starts, before the first request."""
+    if os.name == 'nt':
+        threading.Thread(target=index, name='jesse-apps', daemon=True).start()
 
 
 def score(wanted, entry):

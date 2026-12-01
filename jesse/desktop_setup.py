@@ -75,6 +75,13 @@ def preferred_chat_model(ram, data, threads=0):
 compact_cache_lock = threading.Lock()
 
 
+def automatic_vulkan(hardware):
+    """Try GPU offload when at least 2 GiB of video memory is reported. Manual choice wins."""
+    software = r'microsoft basic|microsoft remote|remote display|llvmpipe|lavapipe|software|warp|virtualbox|vmware'
+    return any(gpu.get('vram_mib', 0) >= 2048 and not re.search(software, gpu.get('name', ''), re.I)
+               for gpu in hardware.get('vram', []))
+
+
 class DesktopSetup:
     def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False):
         self.runtime = runtime
@@ -86,6 +93,8 @@ class DesktopSetup:
             self.directory /= "vision"
         self.threads = max(1, min(hardware["threads"] or 1, 6))
         ram = hardware.get("ram_bytes") or 0
+        # Two engines may run (chat and vision). Do not let each grow an 8 GiB prompt archive.
+        self.cache_mib = max(128, min(1024, int(ram) // (32 * 1024**2)))
         self.preferred = VISION if vision else preferred_chat_model(ram, data, hardware["threads"] or 0)
         self.upgrade = None
         self.model = self.preferred
@@ -248,7 +257,8 @@ class DesktopSetup:
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
                 "--ctx-size", "8192" if self.model is SMART else "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
                 "--parallel", "1", "--threads", str(self.threads),
-                "--n-gpu-layers", "999" if device == "Vulkan" else "0", "--no-webui", *vision_args,
+                "--cache-ram", str(self.cache_mib),
+                "--n-gpu-layers", "auto" if device == "Vulkan" else "0", "--no-webui", *vision_args,
             ], cwd=runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 creationflags=NO_CONSOLE)
             process = self.process

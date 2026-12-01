@@ -191,7 +191,7 @@ class EngineDesktopEntry(TestCase):
             with patch('jesse.engine.Engine.infer', side_effect=replies), \
                  patch('jesse.desktop_agent.observe', side_effect=[screen(), screen(), screen(value='Hallo')]), \
                  patch('jesse.desktop_agent.automate', return_value={'done': True}) as native:
-                task = app.engine.submit('desktop-entry', 'typ "Hallo"', None, 'auto', None)
+                task = app.engine.submit('desktop-entry', 'typ "Hallo" in het veld Editor', None, 'auto', None)
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     row = app.store.query('SELECT state,detail FROM tasks WHERE id=?', task)[0]
@@ -228,7 +228,7 @@ class EngineDesktopEntry(TestCase):
                 with patch('jesse.engine.Engine.infer', side_effect=infer), \
                      patch('jesse.desktop_agent.observe', return_value=screen(value='Hallo')), \
                      patch('jesse.desktop_agent.automate', return_value={'done': True}) as native:
-                    task = app.engine.submit('desktop-control', 'typ "Hallo"', None, 'auto', None)
+                    task = app.engine.submit('desktop-control', 'typ "Hallo" in het veld Editor', None, 'auto', None)
                     self.assertTrue(deciding.wait(5))
                     app.engine.control(task, control)
                     release.set()
