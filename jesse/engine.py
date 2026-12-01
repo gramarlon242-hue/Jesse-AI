@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .apps import open_app, web_address
 from . import learning
 from .calculator import calculate
-from .computer import prefer_installed, tidy, PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
+from .computer import automate, prefer_installed, quoted_spans, tidy, PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
 from .web_targets import CHANNELS
@@ -21,6 +21,8 @@ from .resolve import RESOLVER, resolve
 from .web_targets import SITE_NAMES, name_key, site_action
 from .desktop_pointer import DesktopPointer, pointer_mode
 from .desktop_agent import MAIL_TASK, interactive_request, mail_service, run_agent
+from .mail_task import WRITE_PROMPT, mail_request, parse_json, run_mail_task, send_draft, subject_field
+from .windows_actions import confirm
 from .documents import format_for
 from .providers import image_context
 from .tools import TOOLS, Stopped, execute
@@ -427,9 +429,39 @@ def offered_action(store, conversation):
     return offers[-1].strip(" *") if offers else None
 
 
+def compose_only(action):
+    """A request the existing Gmail-draft handling covers by itself (open Gmail and/or a draft)."""
+    steps = action[2] if action[0] == "sequence" else [action]
+    return all(step[0] == "compose" or (step[0] == "website" and re.search(r"mail\.google|outlook", step[2] or ""))
+               for step in steps)
+
+
+def pending_mail(store, conversation, task):
+    """The draft Jesse offered to send in the directly preceding turn of this chat, if any."""
+    rows = store.query(
+        "SELECT e.value FROM events e JOIN tasks t ON t.id=e.task WHERE e.kind='mail-draft' AND t.state='done' AND t.id=("
+        "SELECT id FROM tasks WHERE conversation=? AND rowid<(SELECT rowid FROM tasks WHERE id=?) "
+        "ORDER BY rowid DESC LIMIT 1) ORDER BY e.id DESC LIMIT 1", conversation, task)
+    if not rows:
+        return None
+    try:
+        pending = json.loads(rows[0]["value"])
+    except ValueError:
+        return None
+    return pending if isinstance(pending, dict) and pending.get("subject") and pending.get("to") else None
+
+
 def understood_as(action):
     """One short sentence telling the user how Jesse read the request, before acting on it."""
     kind, label, value = action
+    if kind == "mail_task":
+        request = mail_request(label) or {}
+        who = request.get("to") or request.get("email") or "de ontvanger"
+        return (f"een e-mail {'versturen' if request.get('send') else 'schrijven'} aan {who}"
+                f"{' over ' + re.sub(r'^(?:over|dat)\s+', '', request['topic']) if request.get('topic') else ''}: "
+                "opzoeken wat nodig is, schrijven, alles openen en invullen.")
+    if kind == "mail_send":
+        return f"je klaarstaande mail ‘{label}’ versturen."
     if kind == "launch":
         return f"{label} starten als app op je pc."
     if kind == "launcher":
@@ -632,7 +664,9 @@ class Engine:
                 r"(?:jij doet (?:het|dat)(?: voor mij)?|doe (?:het|dat)(?: dan| voor mij)?|doe dan)[?!.]?", prompt.strip(), re.I)
             computer_action = None
             if self.computer and plain:
-                if not reference and (reply := open_choice_reply(self.store, conversation, task, prompt)):
+                if YES.fullmatch(prompt.strip()) and (pending := pending_mail(self.store, conversation, task)):
+                    computer_action = ("mail_send", pending["subject"], json.dumps(pending, ensure_ascii=False))
+                elif not reference and (reply := open_choice_reply(self.store, conversation, task, prompt)):
                     computer_action = reply
                 elif repeat:
                     computer_action = repeat_open_action(self.store, conversation, task)
@@ -649,7 +683,12 @@ class Engine:
                     computer_action = parse_command(understood)
                     if understood != prompt:
                         event('progress', {'text': 'Je opgeslagen betekenis gebruiken…'})
-                    if interactive_request(understood, computer_action):
+                    request = mail_request(understood) if not quoted_spans(understood) else None
+                    if request and not (request["to"] or request["email"] or request["topic"]):
+                        request = None  # "maak een email": the plain draft handling covers it
+                    if request and (not computer_action or ((request["to"] or request["email"]) and compose_only(computer_action))):
+                        computer_action = ("mail_task", understood, None)
+                    elif interactive_request(understood, computer_action):
                         computer_action = ("agent", understood, None)
                     elif MAIL_TASK.search(tidy(understood)):
                         computer_action = ("ask", "In welke mail kijk ik: Gmail of Outlook? Zeg bijvoorbeeld ‘lees mijn laatste "
@@ -953,7 +992,64 @@ class Engine:
         with self.pointer.during("follow"):
             return run_agent(goal, decide, open_target, lambda: self.check(job), event, done=done)
 
+    def mail_task(self, job, event, text):
+        request = mail_request(text)
+        if not request:
+            raise RuntimeError("Ik begreep niet goed welke mail ik moet schrijven. Voor wie is hij en waarover gaat hij?")
+        candidates = self.models.candidates(job["mode"])
+        if not candidates:
+            raise RuntimeError("Het lokale taalmodel is nog niet beschikbaar om de mail te schrijven.")
+        personal = learning.instruction(learning.context(self.store, text))
+
+        def think(prompt, payload):
+            raw = self.infer(job, candidates, [{"role": "system", "content": prompt},
+                                               {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                             structured=True, publish=False, max_tokens=384)
+            return parse_json(raw)
+
+        def write(payload):
+            raw = self.infer(job, candidates, [{"role": "system", "content": WRITE_PROMPT + personal},
+                                               {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                             structured=True, publish=False, max_tokens=900)
+            draft = parse_json(raw)
+            body, subject = draft.get("tekst"), draft.get("onderwerp")
+            if not isinstance(body, str) or not body.strip():
+                raise RuntimeError("Het lokale model gaf geen e-mailtekst terug. Probeer het iets concreter te vragen.")
+            body = re.sub(r"\n\s*\[(?:(?:jouw|je|uw)\s+)?naam(?: afzender)?\]\s*$", "", body, flags=re.I).strip()
+            subject = subject.strip()[:200] if isinstance(subject, str) and subject.strip() else "Bericht"
+            return {"onderwerp": subject, "tekst": body[:12000]}
+
+        def open_compose(address):
+            self.desktop_step(job, ("compose", "Mail opstellen", address), event)
+
+        with self.pointer.during("follow"):
+            result, pending = run_mail_task(request, store=self.store, think=think, write=write,
+                                            open_compose=open_compose, automate=automate,
+                                            check=lambda: self.check(job), event=event, confirm=confirm)
+        if pending:
+            event("mail-draft", pending)
+        return result
+
+    def send_pending_mail(self, job, event, pending):
+        windows = automate({"action": "windows"}).get("windows", [])
+        window = next((row for row in windows if row["id"] == pending.get("window")), None) or next(
+            (row for row in windows if pending["subject"].casefold() in row["title"].casefold()), None)
+        if not window:
+            return "Ik vind het concept niet meer open. Verstuur hem even zelf, of vraag me de mail opnieuw te maken."
+        controls = automate({"action": "inspect", "window": window["id"]}).get("controls", [])
+        if not subject_field(controls, pending["subject"]):
+            return ("Ik zie het concept ‘" + pending["subject"] + "’ niet meer in het venster, dus ik verstuur niets. "
+                    "Controleer het even en druk zelf op Verzenden.")
+        event("progress", {"text": f"📨 Je mail aan {pending['to']} versturen…"})
+        if send_draft(automate, lambda: self.check(job), window, pending["subject"]):
+            return f"📨 Verstuurd! Je mail ‘{pending['subject']}’ is onderweg naar {pending['to']}."
+        return "Ik heb op versturen gedrukt, maar zie het nog niet bevestigd. Kijk even in je map Verzonden."
+
     def desktop_plan(self, job, action, event):
+        if action[0] == "mail_task":
+            return self.mail_task(job, event, action[1]), None
+        if action[0] == "mail_send":
+            return self.send_pending_mail(job, event, json.loads(action[2])), None
         if action[0] == "agent":
             return self.interactive_task(job, event, action[1]), None
         if action[0] != "sequence":

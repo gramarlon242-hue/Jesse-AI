@@ -72,6 +72,74 @@ def chrome_reading():
             subprocess.run(["taskkill", "/IM", "chrome.exe", "/F"], capture_output=True)
 
 
+COMPOSE = """<!doctype html><html lang="nl"><head><meta charset="utf-8"><title>Nieuw bericht - Gmail test</title></head>
+<body><h1>Nieuw bericht</h1>
+<input id="to" aria-label="Aan-ontvangers" autocomplete="off" autofocus>
+<ul id="suggestions" role="listbox" aria-label="Contacten"></ul>
+<input id="subject" aria-label="Onderwerp" value="Feestje zaterdag">
+<textarea aria-label="Berichttekst">Hoi Jan, zaterdag om 20 uur!</textarea>
+<script>
+const contacts = ["Jan Peeters jan.peeters@example.com", "Karel De Smet karel@firma.be"];
+const to = document.getElementById("to"), list = document.getElementById("suggestions");
+to.addEventListener("input", () => {
+  list.innerHTML = "";
+  contacts.filter(c => to.value && c.toLowerCase().includes(to.value.toLowerCase())).forEach(c => {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option"); item.tabIndex = 0; item.textContent = c;
+    item.onclick = () => { to.value = c.match(/\\S+@\\S+/)[0]; list.innerHTML = ""; };
+    list.appendChild(item);
+  });
+});
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.key === "Enter") {
+    document.body.innerHTML = "<p>Verzonden naar " + to.value + "</p>"; document.title = "Postvak IN - Gmail test";
+  }
+});
+</script></body></html>"""
+
+
+def compose_flow():
+    """Jesse types a name in the address field, picks the contact suggestion and sends with Ctrl+Enter."""
+    from jesse.mail_task import fill_recipient, send_draft, wait_for_compose
+    with TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        (folder / "compose.html").write_text(COMPOSE, encoding="utf-8")
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(folder))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            open_chrome(f"http://127.0.0.1:{server.server_address[1]}/compose.html")
+            window = wait_for_compose(automate, lambda: None, "Gmail", seconds=45)
+            assert window, "The draft window did not become active"
+            address = None
+            for _ in range(10):  # wait until Chrome exposes the page to UI Automation
+                if any("aan-ontvangers" in c["label"].casefold() for c in automate({"action": "inspect", "window": window["id"]})["controls"]):
+                    break
+                time.sleep(1)
+            address = fill_recipient(automate, lambda: None, window, "jan")
+            controls = automate({"action": "inspect", "window": window["id"]})["controls"]
+            print("Compose controls:", [(c["type"], c["label"][:40], str(c.get("value") or "")[:40]) for c in controls[:12]], flush=True)
+            assert address == "jan.peeters@example.com", address
+            field = next(c for c in controls if "aan-ontvangers" in c["label"].casefold())
+            assert field.get("value") == "jan.peeters@example.com", field
+            assert send_draft(automate, lambda: None, window, "Feestje zaterdag"), "Ctrl+Enter did not send"
+            wait_for("Postvak IN - Gmail test")
+        finally:
+            server.shutdown()
+            subprocess.run(["taskkill", "/IM", "chrome.exe", "/F"], capture_output=True)
+
+
+def research_smoke():
+    """Live web lookup on the runner (informational: search engines may limit automated visitors)."""
+    from jesse import research
+    found = research.gather("openingsuren bibliotheek De Krook Gent", pages=1)
+    print("Research sources:", [(source["title"][:50], source["url"][:60]) for source in found["sources"][:4]], flush=True)
+    if found["sources"]:
+        print("First page text:", (found["sources"][0].get("text") or "")[:200].replace("\n", " | "), flush=True)
+    else:
+        print("Research: no results (the search engine may have limited this runner)", flush=True)
+
+
 def installed_apps():
     entries = installed.index(refresh=True)
     print(f"Installed entries: {len(entries)}; sample: {[entry.name for entry in entries[:25]]}", flush=True)
@@ -87,6 +155,9 @@ def installed_apps():
 
 
 if __name__ == "__main__":
+    research_smoke()
+    compose_flow()
+    print("Compose: recipient typed, contact picked, sent with Ctrl+Enter", flush=True)
     chrome_reading()
     print("Chrome: inbox inspected, message row clicked, message text read", flush=True)
     installed_apps()

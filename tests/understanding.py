@@ -32,6 +32,8 @@ def outcome(action, tool):
         return ("open", value)
     if kind in ("lookup", "lucky"):
         return ("lookup", label.casefold())
+    if kind == "mail_task":
+        return ("mail", label)
     if kind == "youtube_play":
         return ("play", label.casefold()) if value == "top" else ("play", label.casefold(), "newest")
     if kind == "youtube_search":
@@ -97,6 +99,12 @@ class Exam:
             exam.decided = ("tool", tool)
             raise RuntimeError("exam")
 
+        def mail_task(engine, job, event, text):
+            from jesse.mail_task import mail_request
+            request = mail_request(text) or {}
+            exam.decided = ("action", ("mail_task", "versturen" if request.get("send") else "klaarzetten", None))
+            return "ok"
+
         def agent(goal, decide, open_target, check, event, **options):
             exam.decided = ("action", ("agent", goal, None))  # after any opening step Jesse did first
             return "ok"
@@ -108,7 +116,7 @@ class Exam:
                 return "CHAT"  # the exam only checks decisions, not the wording of chat answers
             return original(engine, job, candidates, messages, structured=structured, publish=publish, think=think, max_tokens=max_tokens)
 
-        for target, replacement in (("jesse.engine.run_agent", agent), ("jesse.engine.time.sleep", lambda seconds: None), ("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
+        for target, replacement in (("jesse.engine.run_agent", agent), ("jesse.engine.Engine.mail_task", mail_task), ("jesse.engine.time.sleep", lambda seconds: None), ("jesse.engine.perform", perform), ("jesse.engine.open_app", open_app),
                                     ("jesse.engine.execute", execute), ("jesse.engine.Engine.infer", infer),
                                     ("jesse.engine.resolve", lambda store, name, ask=None: ("lookup", name, None)),
                                     ("jesse.engine.play_video", lambda action: action),

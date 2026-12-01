@@ -532,3 +532,30 @@ TASKS = [
 ]
 TASKS = [case if isinstance(case, tuple) else (case, "chat") for case in TASKS]
 CASES = CASES + TASKS
+
+# Whole e-mail tasks: understand, look up, write, open and fill in (send only after an OK).
+MAILS = [
+    ("maak een mail voor jan over het feestje van zaterdag", ("mail", "klaarzetten")),
+    ("schrijf een e-mail aan jan@example.com dat ik later kom", ("mail", "klaarzetten")),
+    ("stuur een mail naar mijn baas dat ik ziek ben", ("mail", "versturen")),
+    ("mail jan dat ik morgen niet kom", ("mail", "versturen")),
+    ("stuur jan een mail over het feestje", ("mail", "versturen")),
+    ("kan je een mail opstellen voor mijn leraar over mijn huiswerk", ("mail", "klaarzetten")),
+    ("maak een mail naar de bib en vraag wanneer ze open zijn", ("mail", "klaarzetten")),
+    ("maak een mail voor jan over de openingsuren van de bib", ("mail", "klaarzetten")),
+    ("schrijf in gmail een mail naar jan@example.com over de vergadering", ("mail", "klaarzetten")),
+    ("stel een mail op voor mama dat ik later thuis ben", ("mail", "klaarzetten")),
+    ("stuur via outlook een korte mail naar karel dat de vergadering verplaatst is", ("mail", "versturen")),
+    ("kun je een nette mail schrijven aan de gemeente over mijn afvalzak?", ("mail", "klaarzetten")),
+    ("jesse, maak even een mailtje voor oma met de groeten", ("mail", "klaarzetten")),
+    ("schrijf een mail over de vergadering van morgen", ("mail", "klaarzetten")),
+    ("open gmail en schrijf een mail naar jan over het feestje", ("mail", "klaarzetten")),
+    "hoe schrijf ik een goede mail?",
+    "ik heb een mail gestuurd naar jan",
+    "wat is een mail",
+    "stuur geen mail naar jan",
+    "mail is handig",
+    "heb ik een mail van jan gekregen?",
+]
+MAILS = [case if isinstance(case, tuple) else (case, "chat") for case in MAILS]
+CASES = CASES + MAILS
