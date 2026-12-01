@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.7.17
+
+- Jesse doet hele mailtaken. Bij ‘maak een mail voor Jan over de openingsuren van de bib’ zoekt hij eerst op wat erin moet (met bron), schrijft hij de mail in natuurlijk Nederlands en ondertekent hij met je naam. Daarna opent hij Gmail of Outlook met alles ingevuld, typt ‘Jan’ in het Aan-veld en kiest het juiste contact. Hij begrijpt veel manieren om het te vragen, zoals ‘stuur jan een mail over …’, ‘mail jan dat …’, ‘stel een mail op voor mama …’ en ‘open gmail en schrijf een mail naar …’, en ook de toon (‘een nette mail’, ‘een korte mail’).
+- E-mailadressen komen uit wat je Jesse liet onthouden (‘onthoud: het e-mailadres van Jan is …’). Van een organisatie (‘de bib’, ‘de school’) zoekt hij het adres op, en dat telt alleen als de pagina echt over die organisatie gaat. Een onbekend adres verzint hij nooit.
+- Versturen gebeurt pas na een OK. Bij ‘stuur …’ vraagt Jesse eerst om bevestiging met de ontvanger en het onderwerp. Bij een klaargezette mail vraagt hij ‘Zal ik hem versturen?’, en ‘ja’ verstuurt precies dat concept, nadat hij gecontroleerd heeft dat het nog openstaat.
+- Opzoeken werkt via DuckDuckGo en, als reserve, Bing. Geven die niets, dan zoekt Jesse het op in je eigen Chrome en leest hij de resultaten van het scherm.
+- Jesse is levendiger: warm, enthousiast en af en toe grappig, met een emoji waar het past. Tijdens het werk zegt hij wat hij doet (‘🔎 Even opzoeken…’, ‘✍️ De mail schrijven…’, ‘⌨️ ‘Jan’ in het Aan-veld typen…’). Vraag je om een zakelijke toon, dan houdt hij zich daaraan.
+- Met het echte Qwen3.5-4B-model duurt een mail met opzoekwerk ongeveer 24 seconden en een gewone mail ongeveer 13 seconden. Op een echte Windows-runner typte Jesse in Chrome een naam in het Aan-veld, koos hij het contact en verstuurde hij met Ctrl+Enter.
+
 ## 0.7.16
 
 - Jesse opent apps en games op je pc in plaats van de website. Bij ‘open spotify’, ‘start discord’ of ‘open whatsapp’ start de geïnstalleerde app. Fortnite en andere Epic-games starten via de Epic Games Launcher, en Steam-games via Steam. Staat een bekend spel nog niet op je pc, dan opent Jesse de launcher om het te installeren. Hij kijkt daarvoor in het Startmenu en in de bibliotheken van Epic Games en Steam. Zeg je ‘in chrome’, ‘website’ of ‘online’, dan opent hij de website. Algemene woorden als ‘mail’ blijven vragen welke dienst je bedoelt.
