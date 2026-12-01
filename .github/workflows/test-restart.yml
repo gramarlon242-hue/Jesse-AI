@@ -2,6 +2,10 @@ name: Herstartknop op Windows testen
 on:
   pull_request:
     paths:
+      - 'jesse/__main__.py'
+      - 'jesse/desktop_setup.py'
+      - 'jesse/installed.py'
+      - 'jesse/providers.py'
       - 'jesse/web/app.js'
       - 'jesse/web/index.html'
       - 'windows/main.go'

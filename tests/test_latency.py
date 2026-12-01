@@ -189,6 +189,7 @@ class CatalogAndGPU(TestCase):
                 self.assertTrue(setup.launch(root/DETAILED.filename,root/'gpu.exe','Vulkan'))
             command=launch.call_args.args[0]
             self.assertEqual(command[command.index('--n-gpu-layers')+1],'auto')
+            self.assertEqual(command[command.index('--cache-ram')+1],'384')
             self.assertEqual(setup.connection()[2],'Qwen3.5-4B')
 
 

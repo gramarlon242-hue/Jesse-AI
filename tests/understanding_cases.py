@@ -563,6 +563,7 @@ CASES = CASES + MAILS
 
 # Performance paths must preserve intent and literal input.
 LATENCY = [
+    ('Leg in ongeveer 150 woorden uit hoe fotosynthese werkt en gebruik drie alinea’s.', 'chat'),
     ('hallo Jesse', 'chat'),
     ('Herhaal deze zin precies, zonder toevoegingen: "De kat slaapt op de bank."', 'chat'),
     ('Waarom is de lucht blauw?', 'chat'),

@@ -3,6 +3,7 @@
 ## 0.7.18
 
 - Korte, vaste instructies voor gewone chat. De systeemprompt verandert niet meer iedere minuut, zodat de lokale engine zijn promptcache kan hergebruiken. JSON-beslissingen vragen expliciet om dezelfde cache. Het bestaande taalmodel en de antwoordbudgetten blijven behouden; gevraagde langere uitleg blijft mogelijk.
+- Het extra promptarchief van iedere engine krijgt een RAM-afhankelijke limiet van 128 tot 1024 MiB (512 MiB bij 16 GiB RAM), in plaats van de standaard 8 GiB. De actieve gesprekscontext blijft behouden; dit beperkt de extra kopieën voor hergebruik.
 - Begroetingen met een onthouden naam en taalvoorkeur komen direct, zonder modelaanroep. Automatisch en Snel geven direct antwoord; extra intern nadenken blijft beschikbaar in Hoge kwaliteit en op een GPU in Gebalanceerd.
 - Letterlijk typen en een expliciete sneltoets, zoals ‘typ "Hallo"’ of ‘druk op Ctrl+T’, gebruiken de waargenomen focus en dezelfde controles en bevestigingen, zonder twee modelaanroepen om een plan te maken en de stap te kiezen. Samengestelde taken houden de stappenlus. Stoppen en pauzeren blijven actief.
 - Bij e-mailonderzoek komt de zoekopdracht direct uit onderwerp en woonplaats. De overbodige modelaanroep die deze gegevens alleen herformuleerde vervalt. Bronnen opzoeken, feiten eruit halen, contactkeuze en bevestiging vóór versturen blijven behouden.
