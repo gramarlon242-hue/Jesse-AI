@@ -93,6 +93,8 @@ def prefer_installed(action, prompt, entries=None):
                                       r"\b(?:starten|opstarten|spelen)[.!?]*$|^(?:ik (?:wil|heb zin)|laten we)\b", tidy(prompt), re.I):
         return action
     names = [spoken] + ([action[1]] if kind == "website" else [])
+    if entries is None:
+        entries = installed.index()
     strict = kind in ("website", "app_web") and not local
     entry = next((found for name in names if (found := installed.find(name, entries, minimum=95 if strict else 75))), None)
     if entry and (kind is not None or entry.kind == "game" or not re.match(r"^speel\b", tidy(prompt), re.I)):

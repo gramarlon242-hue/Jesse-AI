@@ -85,6 +85,9 @@ MAIL_TASK = re.compile(r"^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)?(?:lees|check|co
                        r"(?:me\s+)?(?:mijn|de|het|m'n)?\s*(?:(?:laatste|nieuwste|eerste|ongelezen|nieuwe|recentste)\s+)?"
                        r"(?:e-?mails?|mails?|inbox)\b", re.I)
 MAIL_SERVICES = {"gmail": "Gmail", "outlook": "Outlook", "hotmail": "Outlook"}
+KEY_SPEC = (r'(?:(?:ctrl|control|alt|shift|win)\s*\+\s*)*'
+            r'(?:F(?:1[0-2]|[1-9])|enter|return|tab|escape|esc|space|spatie|backspace|delete|home|end|pageup|pagedown|[a-z0-9])')
+KEY_NAMES = {'CONTROL': 'CTRL', 'RETURN': 'ENTER', 'ESCAPE': 'ESC', 'SPATIE': 'SPACE'}
 
 
 def mail_service(store, text):
@@ -197,11 +200,10 @@ def check_direct_scope(goal, action, snapshot):
     if command_parts(text):
         return  # Separate, explicitly requested instructions have their own steps.
     if re.match(r"^druk\b", text, re.I) and action["action"] != "focus":
-        key = re.search(r"\b((?:(?:ctrl|control|alt|shift|win)\s*\+\s*)*(?:F(?:1[0-2]|[1-9])|enter|return|tab|escape|esc|space|spatie|backspace|delete|home|end|pageup|pagedown|[a-z0-9]))\b", text, re.I)
+        key = re.search(r'\b(' + KEY_SPEC + r')\b', text, re.I)
         if not key or action["action"] != "keys":
             raise ValueError("Gebruik alleen de gevraagde toets of sneltoets.")
-        names = {"CONTROL": "CTRL", "RETURN": "ENTER", "ESCAPE": "ESC", "SPATIE": "SPACE"}
-        wanted = [names.get(part.strip().upper(), part.strip().upper()) for part in key[1].split("+")]
+        wanted = [KEY_NAMES.get(part.strip().upper(), part.strip().upper()) for part in key[1].split("+")]
         actual = action.get("keys", [])
         if not actual or wanted[-1] != actual[-1] or set(wanted[:-1]) != set(actual[:-1]):
             raise ValueError("Deze sneltoets komt niet overeen met je opdracht.")
@@ -310,12 +312,55 @@ def hint_for(goal, snapshot):
             "Klik die als hij nog niet geopend is en gebruik daarna read.")
 
 
+def direct_input(goal):
+    """A complete single shortcut or literal quoted text; never infer extra steps."""
+    if command_parts(goal) != []:
+        return None
+    text = re.sub(r'^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)', '', tidy(goal), flags=re.I)
+    if key := re.fullmatch(r'druk(?: op)?\s+(' + KEY_SPEC + r')[.!?]?', text, re.I):
+        keys = [KEY_NAMES.get(part.strip().upper(), part.strip().upper()) for part in key[1].split('+')]
+        return {'action': 'keys', 'keys': keys}
+    spans = quoted_spans(goal) or []
+    if len(spans) == 1:
+        left, right = spans[0]
+        prefix = tidy(goal[:left])
+        prefix = re.sub(r'^(?:(?:kan|kun|wil|zou) (?:je|jij)\s+)', '', prefix, flags=re.I)
+        if re.fullmatch(r'typ|type', prefix, re.I) and not goal[right:].strip(' .!?\t\n'):
+            return {'action': 'type', 'text': goal[left + 1:right - 1]}
+    return None
+
+
+def perform_ui_action(proposal, snapshot, goal, check):
+    """Direct input and the model's task loop share validation and confirmation."""
+    action = validated_action(proposal, snapshot, goal)
+    reason = confirmation_reason(proposal, action, snapshot)
+    if reason:
+        check()
+        if not confirm('Wil je ' + reason + '?\n\nVenster: ' + snapshot.get('title', '')[:150] + '\nOpdracht: ' + goal[:350]):
+            return None, None
+        action['allow_sensitive'] = True
+    check()
+    result = automate(action)
+    if not result.get('done'):
+        raise ValueError('Windows heeft deze actie niet bevestigd.')
+    return action, result
+
+
 def run_agent(goal, decide, open_target, check, event, *, limit=MAX_STEPS, done=()):
     """done: steps Jesse already carried out before the loop, such as opening Gmail."""
     history, previous, repeated, plan, incomplete, texts = [], None, 0, [], 0, []
     preferred, image, offset, previous_pid, previous_window = None, None, 0, None, None
     check()
     initial = observe()
+    if proposal := direct_input(goal):
+        event('step', {'text': 'Gevraagde invoer direct uitvoeren', 'stage': 3})
+        try:
+            action, _ = perform_ui_action(proposal, initial, goal, check)
+        except (ValueError, OSError) as exc:
+            return 'Ik kan deze invoer niet uitvoeren: ' + str(exc)[:220]
+        if action is None:
+            return 'Je hebt deze stap geannuleerd. De resterende stappen zijn gestopt.'
+        return 'De opgegeven tekst is getypt.' if proposal['action'] == 'type' else 'De gevraagde toetscombinatie is uitgevoerd.'
     event("progress", {"text": "De opdracht in stappen verdelen…"})
     try:
         planning = {"goal": goal, "already_done": list(done), "observation": initial}
@@ -445,20 +490,12 @@ def run_agent(goal, decide, open_target, check, event, *, limit=MAX_STEPS, done=
                     result = {"result": open_target(proposal.get("target"))}
                     preferred, offset = None, 0
                 else:
-                    action = validated_action(proposal, snapshot, goal)
-                    reason = confirmation_reason(proposal, action, snapshot)
-                    if reason:
-                        check()
-                        if not confirm("Wil je " + reason + "?\n\nVenster: " + snapshot.get("title", "")[:150] + "\nOpdracht: " + goal[:350]):
-                            return "Je hebt deze stap geannuleerd. De resterende stappen zijn gestopt."
-                        action["allow_sensitive"] = True
-                    check()
-                    result = automate(action)
+                    action, result = perform_ui_action(proposal, snapshot, goal, check)
+                    if action is None:
+                        return 'Je hebt deze stap geannuleerd. De resterende stappen zijn gestopt.'
                     preferred = action["window"]
                     if kind == "focus":
                         offset = 0
-                    if not result.get("done"):
-                        raise ValueError("Windows heeft deze actie niet bevestigd.")
             except (ValueError, OSError) as exc:
                 if "geannuleerd" in str(exc).casefold():
                     return "De Windows-actie is geannuleerd. De resterende stappen zijn gestopt."

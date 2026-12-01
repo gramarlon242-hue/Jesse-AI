@@ -28,7 +28,7 @@ from .chrome import open_chrome
 from .computer import automate
 from . import __version__
 from .desktop_pointer import DesktopPointer
-from .desktop_setup import DesktopSetup
+from .desktop_setup import DesktopSetup, automatic_vulkan
 from .documents import FORMATS
 from .engine import Engine, attachment_image
 from .memory import notes_search
@@ -74,6 +74,10 @@ class App(ThreadingHTTPServer):
         self.app_installs = AppInstallations(data)
         self.resources = Resources(data, local_runtime)
         gpu = self.resources.executable("vulkan") if self.desktop and self.setting("vulkan") else None
+        if self.desktop and local_runtime and self.setting('vulkan') and not gpu:
+            # A small verified runtime downloads in the background. Chat can keep using CPU until it is ready.
+            self.resources.start('vulkan')
+            gpu = self.resources.folder / 'vulkan' / 'llama-server.exe'
         self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None) if local_runtime else None
         self.vision_setup = DesktopSetup(self.hardware, local_runtime, data, vision=True) if local_runtime else None
         self.models = Models(llama_port, self.hardware, self.setup, self.vision_setup)
@@ -83,9 +87,15 @@ class App(ThreadingHTTPServer):
         self.pointer = DesktopPointer(self.launcher, not self.setting("hide_desktop_pointer"))
         self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.pointer)
         self.workspace = Workspace(self.store, self.engine, data)
+        if self.desktop:
+            from .installed import warmup
+            warmup()
 
     def setting(self, key):
-        return bool(self.store.query("SELECT value FROM settings WHERE key=? AND value='1'", key))
+        rows = self.store.query('SELECT value FROM settings WHERE key=?', key)
+        if rows:
+            return rows[0]['value'] == '1'
+        return key == 'vulkan' and automatic_vulkan(self.hardware)
 
     def server_close(self):
         try:

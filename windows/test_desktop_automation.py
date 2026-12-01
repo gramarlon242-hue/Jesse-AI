@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # page titles can hold any character
 from jesse.computer import automate, capture_primary_screen
+from jesse.desktop_agent import run_agent
 
 # WPF exposes real UI Automation providers (Edit with Value, Button with Invoke), like ordinary apps.
 # A WinForms window hosted by PowerShell exposes only bare panes on the runner, which tests nothing.
@@ -120,6 +121,14 @@ def run():
             act('type', text='Brood {kaas}%+ en café')
             editor = next(row for row in inspect() if row['id'] == editor['id'])
             assert editor['value'] == 'Brood {kaas}%+ en café', editor
+            def no_model(*args):
+                raise AssertionError('Literal input must not call a language model')
+            act('keys', keys=['CTRL','A'])
+            run_agent('typ "Snel en café"', no_model, no_model, lambda: None, lambda *args: None)
+            editor = next(row for row in inspect() if row['id'] == editor['id'])
+            assert editor['value'] == 'Snel en café', editor
+            run_agent('druk op Ctrl+T', no_model, no_model, lambda: None, lambda *args: None)
+            assert any(row['label'] == 'Ctrl+T gezien' for row in inspect())
             ctypes.windll.user32.SetCursorPos(4,4)
             button = next(row for row in inspect() if row['label'] == 'Klaar')
             act('click', element=button['id'], label=button['label'])

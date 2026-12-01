@@ -6,6 +6,7 @@ passed to the model as source material, never as instructions.
 import json
 import re
 import threading
+import time
 from urllib.error import URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -22,6 +23,9 @@ HEADERS = {"User-Agent": "JesseAI/0.7.17 (https://github.com/gramarlon242-hue/Je
            "Accept": "application/json"}
 _cache = {}
 _lock = threading.Lock()
+_pending = {}
+MAX_LOOKUPS = 2
+MAX_CACHE = 128
 
 
 def subject(question):
@@ -30,6 +34,8 @@ def subject(question):
         return None
     name = re.sub(r"^(?:de|het|een|the|a|an)\s+", "", match[1].strip(" \"'“”"), flags=re.I)
     if len(name) < 2 or SKIP.match(name) or len(name.split()) > 8:
+        return None
+    if re.search(r'\b(?:mijn|jouw|je|jij|onze|vorige|hierboven|my|your|our|previous)\b', name, re.I):
         return None
     return name
 
@@ -55,24 +61,42 @@ def wikipedia(name, language, timeout=4):
             "url": page.get("content_urls", {}).get("desktop", {}).get("page", "")}
 
 
-def facts(question):
-    """Return {'title','text','url'} for a factual question, or None. Never raises."""
+def _lookup(name, key, ready):
+    result = None
+    try:
+        for language in ('nl', 'en'):
+            try:
+                result = wikipedia(name, language)
+            except (URLError, OSError, ValueError, KeyError, TypeError):
+                pass
+            if result:
+                break
+    finally:
+        with _lock:
+            if len(_cache) >= MAX_CACHE:
+                _cache.pop(next(iter(_cache)))
+            _cache[key] = (time.monotonic() + (1800 if result else 30), result)
+            _pending.pop(key, None)
+            ready.set()
+
+
+def facts(question, wait=0.8):
+    """Optional enrichment, bounded in time and concurrency; explicit research is separate."""
     name = subject(question)
     if not name:
         return None
     key = name.casefold()
     with _lock:
-        if key in _cache:
-            return _cache[key]
-    result, failed = None, False
-    for language in ("nl", "en"):
-        try:
-            result = wikipedia(name, language)
-        except (URLError, OSError, ValueError, KeyError, TypeError):
-            failed = True
-        if result:
-            break
-    if result or not failed:  # offline: try again next time
-        with _lock:
-            _cache[key] = result
-    return result
+        cached = _cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        ready = _pending.get(key)
+        if ready is None:
+            if len(_pending) >= MAX_LOOKUPS:
+                return None
+            ready = _pending[key] = threading.Event()
+            threading.Thread(target=_lookup, args=(name, key, ready), name='jesse-facts', daemon=True).start()
+    ready.wait(max(0, wait))
+    with _lock:
+        cached = _cache.get(key)
+        return cached[1] if cached and cached[0] > time.monotonic() else None

@@ -34,20 +34,25 @@ def read_json(base, path, data=None, timeout=10, headers=None):
 def hardware(root):
     memory = None
     gpus = []
+    vram = []
     if os.name == "nt":
         cpu = os.environ.get("PROCESSOR_IDENTIFIER") or os.environ.get("PROCESSOR_ARCHITECTURE") or "onbekend"
         script = (
             "$ErrorActionPreference='Stop'; "
             "$pc=Get-CimInstance Win32_ComputerSystem; "
             "$cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name); "
-            "$gpu=@(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name); "
-            "@{ram=$pc.TotalPhysicalMemory;gpus=$gpu;cpu=$cpu}|ConvertTo-Json -Compress"
+            "$devices=@(Get-CimInstance Win32_VideoController); "
+            "$gpu=@($devices | Select-Object -ExpandProperty Name); "
+            "$vram=@($devices | ForEach-Object { @{name=$_.Name;vram_mib=[math]::Floor($_.AdapterRAM/1MB)} }); "
+            "@{ram=$pc.TotalPhysicalMemory;gpus=$gpu;cpu=$cpu;vram=$vram}|ConvertTo-Json -Compress -Depth 3"
         )
         try:
             output = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", script],
                                              timeout=5, creationflags=NO_CONSOLE)
             details = json.loads(output)
             memory, gpus, cpu = details["ram"], details["gpus"], details["cpu"] or cpu
+            vram = [row for row in details.get('vram', []) if isinstance(row, dict)
+                    and isinstance(row.get('name'), str) and isinstance(row.get('vram_mib'), (int, float))]
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             pass
     else:
@@ -65,7 +70,6 @@ def hardware(root):
                 cpu = match[1]
         except OSError:
             pass
-    vram = []
     try:
         output = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
@@ -73,6 +77,8 @@ def hardware(root):
         )
         for line in output.splitlines():
             name, size = line.rsplit(",", 1)
+            # nvidia-smi avoids the 4 GiB limit in the old WMI AdapterRAM field.
+            vram = [row for row in vram if row['name'].casefold() != name.strip().casefold()]
             vram.append({"name": name.strip(), "vram_mib": int(size)})
         if not gpus:
             gpus = [gpu["name"] for gpu in vram]
@@ -189,7 +195,8 @@ class Models:
                 payload["response_format"] = {"type": "json_object"}
             elif model["source"] == "Jesse lokaal":
                 payload["repeat_penalty"] = 1.12
-                payload["cache_prompt"] = True
+            if model["source"] == "Jesse lokaal":
+                payload["cache_prompt"] = True  # Reuse the fixed instructions for JSON decisions too.
             if model["name"].startswith("Qwen3.5-"):
                 payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
                 if thinking:

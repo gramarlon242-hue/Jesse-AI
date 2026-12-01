@@ -1,5 +1,16 @@
 # Wijzigingen
 
+## 0.7.18
+
+- Korte, vaste instructies voor gewone chat. De systeemprompt verandert niet meer iedere minuut, zodat de lokale engine zijn promptcache kan hergebruiken. JSON-beslissingen vragen expliciet om dezelfde cache. Het bestaande taalmodel en de antwoordbudgetten blijven behouden; gevraagde langere uitleg blijft mogelijk.
+- Begroetingen met een onthouden naam en taalvoorkeur komen direct, zonder modelaanroep. Automatisch en Snel geven direct antwoord; extra intern nadenken blijft beschikbaar in Hoge kwaliteit en op een GPU in Gebalanceerd.
+- Letterlijk typen en een expliciete sneltoets, zoals ‘typ "Hallo"’ of ‘druk op Ctrl+T’, gebruiken de waargenomen focus en dezelfde controles en bevestigingen, zonder twee modelaanroepen om een plan te maken en de stap te kiezen. Samengestelde taken houden de stappenlus. Stoppen en pauzeren blijven actief.
+- Bij e-mailonderzoek komt de zoekopdracht direct uit onderwerp en woonplaats. De overbodige modelaanroep die deze gegevens alleen herformuleerde vervalt. Bronnen opzoeken, feiten eruit halen, contactkeuze en bevestiging vóór versturen blijven behouden.
+- Automatische Wikipedia-achtergrondinformatie houdt chat maximaal 0,8 seconde op. Hoogstens twee achtergrondwerkers delen en bewaren resultaten; trage of offline bronnen veroorzaken niet telkens lange wachttijden. Expliciet onderzoek blijft op de benodigde bronnen wachten.
+- Windows leest geïnstalleerde apps alvast bij het starten. Ook een lege lijst wordt gecachet; één openopdracht vraagt die lijst niet herhaaldelijk op.
+- Bij minstens 2 GiB gemeld videogeheugen bereidt Windows automatisch Vulkan-versnelling voor, tenzij je die zelf hebt uitgezet. De circa 40 MB grote, gecontroleerde engine downloadt op de achtergrond. Is hij bij het starten nog niet klaar, dan blijft chat de CPU gebruiken en kan de volgende herstart de GPU gebruiken. De engine kiest automatisch hoeveel modellaagjes in VRAM passen en valt bij een fout terug op CPU.
+- Reproduceerbare CPU-meting: `python -m tests.latency`. Met hetzelfde Qwen3.5-4B-model op vier threads ging de gemeten uitleg van 27,1 naar 6,1 seconden, twee tips van 17,3 naar 5,5 seconden en een vervolgvraag van 12,1 naar 4,2 seconden. Dit zijn afzonderlijke testmetingen; snelheid op je eigen pc en bij langere taken verschilt.
+
 ## 0.7.17
 
 - Jesse doet hele mailtaken. Bij ‘maak een mail voor Jan over de openingsuren van de bib’ zoekt hij eerst op wat erin moet (met bron), schrijft hij de mail in natuurlijk Nederlands en ondertekent hij met je naam. Daarna opent hij Gmail of Outlook met alles ingevuld, typt ‘Jan’ in het Aan-veld en kiest het juiste contact. Hij begrijpt veel manieren om het te vragen, zoals ‘stuur jan een mail over …’, ‘mail jan dat …’, ‘stel een mail op voor mama …’ en ‘open gmail en schrijf een mail naar …’, en ook de toon (‘een nette mail’, ‘een korte mail’).

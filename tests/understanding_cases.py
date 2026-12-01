@@ -559,3 +559,26 @@ MAILS = [
 ]
 MAILS = [case if isinstance(case, tuple) else (case, "chat") for case in MAILS]
 CASES = CASES + MAILS
+
+
+# Performance paths must preserve intent and literal input.
+LATENCY = [
+    ('hallo Jesse', 'chat'),
+    ('Herhaal deze zin precies, zonder toevoegingen: "De kat slaapt op de bank."', 'chat'),
+    ('Waarom is de lucht blauw?', 'chat'),
+    ('Geef twee tips om mijn bureau opgeruimd te houden.', 'chat'),
+    ('Geef twee tips voor mijn bureau', 'chat'),
+    ('Hoeveel minuten tot drie uur?', 'chat'),
+    ('wat is je vorige antwoord?', 'chat'),
+    ('wat is mijn naam?', 'chat'),
+    ('wat is jouw vorige antwoord?', 'chat'),
+    ('what is my project?', 'chat'),
+    ('wat is Mars?', 'chat'), ('wat is Venus?', 'chat'), ('wat is Jupiter?', 'chat'),
+    ('wat is Saturnus?', 'chat'), ('wat is Neptunus?', 'chat'),
+    ('typ "Hallo" in het veld Editor', ('agent',)),
+    ('typ "Hallo  en open\nGmail"', ('agent',)),
+    ('druk op Tab', ('agent',)),
+    ('druk op Ctrl+Enter', ('agent',)),
+    ('typ "geheim"', ('agent',)),
+]
+CASES += LATENCY
