@@ -136,7 +136,10 @@ def research_smoke():
     for base, extra, parse in research.ENGINES:
         try:
             html = research.fetch(base + urlencode({"q": "openingsuren bibliotheek De Krook Gent", **extra}))
-            print(f"{base[:35]}: {len(html)} chars, {len(parse(html))} results; start: {html[:160]!r}", flush=True)
+            print(f"{base[:35]}: {len(html)} chars, {len(parse(html))} results", flush=True)
+            for marker in ("b_algo", "result__a", "anomaly", "captcha", "consent", "<h2"):
+                at = html.find(marker)
+                print(f"   {marker}: {html.count(marker)}x" + (f" first: {html[max(0, at - 80):at + 420]!r}" if at >= 0 else ""), flush=True)
         except Exception as exc:  # informational: which engines answer this runner
             print(f"{base[:35]}: {type(exc).__name__}: {exc}", flush=True)
     found = research.gather("openingsuren bibliotheek De Krook Gent", pages=1)
