@@ -71,6 +71,10 @@ def interactive_request(prompt, parsed=None):
         return True
     if not re.match(r"^(?:open|start|ga naar)\b", text, re.I):
         return False
+    parts = command_parts(prompt)
+    if parsed and parsed[0] == 'sequence' and parts and any(
+            re.match(r'^(?:klik|druk|typ|type|scroll|wissel|selecteer|focus)\b', tidy(part), re.I) for part in parts[1:]):
+        return True
     if re.search(r"\b(?:sla\b.+\bop|opslaan|speel (?:hem|die|deze|het) af|verstuur|verzend|betaal|koop)\b", instruction, re.I):
         return True
     return bool(parsed and parsed[0] == "sequence" and parsed[2][0][0] == "program"

@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.7.15
+
+- Jesse onthoudt persoonlijke woordbetekenissen: ‘met huiswerk bedoel ik Google Docs’ laat een volgende opdracht ‘open huiswerk’ de juiste site openen. Dit werkt ook met beleefde verzoeken en met afzonderlijke stappen in een samengestelde opdracht. Een betekenis onthouden voert zelf geen computeractie uit.
+- Namen, woonplaats, favoriete spel en blijvende antwoordvoorkeuren worden lokaal opgeslagen. ‘Onthoud …’ bewaart andere belangrijke gegevens; ‘onthoud dit’ gebruikt je voorgaande bericht. Nieuwe correcties vervangen de oude afspraak, ook na een herstart of in een nieuw gesprek. Na een verkeerde bestemming kan ‘nee, ik bedoel OneDrive’ de betekenis van de vorige expliciete openopdracht bijstellen.
+- Vraag ‘wat heb je onthouden?’ om de afspraken te bekijken. In Geheugen kun je ze aanpassen of verwijderen; ‘vergeet mijn naam’ of ‘vergeet wat huiswerk betekent’ werkt ook. Het bestaande taalmodel wordt hierbij niet opnieuw getraind.
+- Vervolgvragen zoals ‘wat?’ gebruiken het laatste inhoudelijke antwoord. Bij langere gesprekken blijven meer recente berichten beschikbaar; een lang antwoord duwt de bijbehorende vraag niet meer volledig uit de context. De hoeveelheid modelcontext blijft begrensd.
+- Omschrijvingen van programma's en mappen halen de genoemde naam eruit; beleefdheidswoorden na ‘zou je’ of ‘kun jij’ worden beter begrepen. Een openopdracht gevolgd door klikken, typen of toetsen gaat door met de interactieve stappenlus.
+- Geleerde woorden leveren alleen het doel van een nieuwe, expliciete opdracht. Ze mogen de gevraagde actie niet veranderen, extra stappen toevoegen of chatberichten in computeracties omzetten. Bijlagen en geplande taken leren geen nieuwe persoonlijke afspraken.
+
 ## 0.7.14
 
 - Jesse speelt video's echt af. Bij ‘open een video van mrbeast op youtube’, ‘zet het nieuwste filmpje van ishowspeed op’, ‘speel iets van taylor swift’ en ‘speel het nummer blinding lights’ zoekt hij zelf de juiste video op YouTube en opent die direct, zonder een lijst met resultaten. Shorts worden overgeslagen. ‘Nieuwste’ gebruikt het tabblad Video's van het kanaal. Lukt opzoeken niet, bijvoorbeeld zonder internet, dan opent hij het kanaal of de zoekresultaten. ‘Zoek …’ en meervouden als ‘filmpjes van honden’ tonen nog steeds de lijst.

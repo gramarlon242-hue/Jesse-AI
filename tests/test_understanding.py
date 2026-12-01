@@ -2,7 +2,7 @@
 from unittest import TestCase
 
 from tests.understanding import run
-from tests.understanding_cases import CASES
+from tests.understanding_cases import CASES, LEARNING_FINAL
 from tests.understanding_final import FINAL
 from tests.understanding_holdout import HOLDOUT
 
@@ -20,3 +20,6 @@ class UnderstandingExams(TestCase):
 
     def test_third_exam(self):
         self.check(FINAL)
+
+    def test_learning_transfer_exam(self):
+        self.check(LEARNING_FINAL)

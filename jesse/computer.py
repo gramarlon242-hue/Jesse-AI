@@ -61,12 +61,16 @@ def browser_destination(action):
 def core_target(text):
     """Remove descriptions of a target, keeping names and quoted search text intact."""
     text = text.strip().rstrip(".!?")
-    if re.search(r"\b(?:site|website|app|spel|game|kanaal)\b.*\b(?:waar|waarop|waarmee|genaamd|heet)\b", text, re.I):
+    if re.search(r"\b(?:site|website|app|programma|map|folder|spel|game|kanaal)\b.*\b(?:waar|waarop|waarmee|genaamd|heet)\b", text, re.I):
         words = re.findall(r"[\w'-]+", text)
         found = []
+        local = PROGRAMS if re.search(r'\bprogramma\b', text, re.I) else FOLDERS if re.search(r'\b(?:map|folder)\b', text, re.I) else {}
         for start in range(len(words)):
             for size in range(1, min(4, len(words) - start) + 1):
                 candidate = " ".join(words[start:start + size])
+                if candidate.casefold() in local:
+                    found.append(((False, size), candidate, local[candidate.casefold()][0]))
+                    continue
                 action = named_site(candidate)
                 if action and action[0] == "website":
                     priority = ("youtube.com/@" in action[2], size)
@@ -217,6 +221,8 @@ def tidy(prompt):
     text = re.sub(r"[\s,]+jesse[.!?]*$", "", text, flags=re.I)
     text = re.sub(rf"(?:[\s,]+{POLITE})+([.!?]*)$", r"\1", text, flags=re.I)
     text = re.sub(r"^(?:graag|please)\s+", "", text, flags=re.I)
+    text = re.sub(r"^((?:kan|kun|wil|zou) (?:je|jij|u) )(?:(?:misschien|alsjeblieft|alstublieft|toch|graag)\s+)+",
+                  r"\1", text, flags=re.I)
     text = re.sub(r"(?<![\w.])(?:ne keer|nen keer|efkes|effekes|even|eens|effe|ff|gauw|snel)(?![\w.])\s*", "", text, flags=re.I).strip()
     text = re.sub(r"^(?:opne|oepn|opn|ope|opeb|opem|openn)\b", "open", text, flags=re.I)
     return re.sub(r"\s+([.!?]+)$", r"\1", text)
@@ -356,7 +362,7 @@ def single_command(prompt):
     if not target_text:
         return None
     target = target_text[1].strip()
-    if re.search(r"\b(?:site|website|app|spel|game|kanaal)\b.*\b(?:waar|waarop|waarmee|genaamd|heet)\b", target, re.I):
+    if re.search(r"\b(?:site|website|app|programma|map|folder|spel|game|kanaal)\b.*\b(?:waar|waarop|waarmee|genaamd|heet)\b", target, re.I):
         extracted = core_target(target)
         if extracted == target:
             return "choose_site", target, ()
