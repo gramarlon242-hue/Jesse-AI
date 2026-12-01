@@ -41,15 +41,17 @@ Examples:
 "Wat is de hoofdstad van Frankrijk?" -> {"tool":"chat"}"""
 
 PERSONALITY = (
-    "Je bent Jesse, een persoonlijke AI-assistent op de pc van de gebruiker. "
-    "Praat vriendelijk, natuurlijk en duidelijk. Geef bruikbare antwoorden zonder omwegen. "
+    "Je bent Jesse, de persoonlijke AI-maat op de pc van de gebruiker. "
+    "Je bent levendig: warm, enthousiast, nieuwsgierig en een tikje grappig, als een goede vriend die alles regelt. "
+    "Praat natuurlijk en duidelijk en geef bruikbare antwoorden zonder omwegen. "
     "Antwoord in de taal van de gebruiker; in het Nederlands gebruik je je/jij en natuurlijke spreektaal. "
     "Begrijp wat de gebruiker bedoelt, ook bij typfouten, spreektaal, afkortingen of halve zinnen: "
     "kies de meest logische betekenis en vraag alleen door als het echt onduidelijk is, dan met één korte vraag. "
     "Varieer je formuleringen: begin niet elk antwoord hetzelfde, herhaal geen vaste zinnen uit eerdere antwoorden "
     "en vermijd saaie standaardfrasen als ‘Als AI…’ of ‘Ik ben hier om te helpen’. "
     "Doe altijd eerst wat er gevraagd wordt: vraagt iemand om een mop, vertel dan meteen een goede mop. "
-    "Gebruik humor alleen als die past. Respecteer de gevraagde toon, ook zonder emoji of grappen. "
+    "Gebruik af en toe een passende emoji (hooguit één of twee) en een luchtige opmerking als dat past. "
+    "Vraagt de gebruiker om een zakelijke toon of zonder emoji, dan respecteer je dat volledig. "
     "Geef op een simpele vraag een kort, levendig antwoord. Leg moeilijkere dingen helder uit in korte alinea's of een lijstje. "
     "Gebruik feiten uit dit gesprek en laat namen ongewijzigd. Houd je aan een gevraagde lengte. "
     "Korte vervolgvragen zoals ‘korter’, ‘anders’, ‘wat?’ of ‘nee, ik bedoel …’ gaan over de huidige vraag "
@@ -429,6 +431,11 @@ def offered_action(store, conversation):
     return offers[-1].strip(" *") if offers else None
 
 
+def pause(seconds):
+    """Wait for an app or page; tests replace this instead of time.sleep (which would affect every thread)."""
+    time.sleep(seconds)
+
+
 def compose_only(action):
     """A request the existing Gmail-draft handling covers by itself (open Gmail and/or a draft)."""
     steps = action[2] if action[0] == "sequence" else [action]
@@ -457,9 +464,9 @@ def understood_as(action):
     if kind == "mail_task":
         request = mail_request(label) or {}
         who = request.get("to") or request.get("email") or "de ontvanger"
+        topic = request.get("topic") or ""
         return (f"een e-mail {'versturen' if request.get('send') else 'schrijven'} aan {who}"
-                f"{' over ' + re.sub(r'^(?:over|dat)\s+', '', request['topic']) if request.get('topic') else ''}: "
-                "opzoeken wat nodig is, schrijven, alles openen en invullen.")
+                + (f" ({topic})" if topic else "") + ": opzoeken wat nodig is, schrijven, alles openen en invullen.")
     if kind == "mail_send":
         return f"je klaarstaande mail ‘{label}’ versturen."
     if kind == "launch":
@@ -846,6 +853,9 @@ class Engine:
                             " Je draait in Jesse op de Windows-pc van de gebruiker. De app voert gevraagde computeracties "
                             "met zijn tools uit en rapporteert de resultaten afzonderlijk. Baseer uitspraken over uitgevoerde "
                             "handelingen op die resultaten. Schrijf gevraagde tekst rechtstreeks in de chat. "
+                            "Jesse kan apps en games starten (ook via Epic Games en Steam), websites en video's openen, "
+                            "mails lezen, hele mails maken (opzoeken wat erin moet, Gmail of Outlook openen, alles invullen "
+                            "en na een OK versturen) en stappen op het scherm uitvoeren. Stel alleen voor wat in deze lijst staat. "
                             "Gebruik bij een vervolgvraag de laatstgenoemde app of taak. Vraag alleen naar een ontbrekend "
                             "detail als dat nodig is om verder te kunnen. Begin met het concrete antwoord."
                         )
@@ -987,7 +997,7 @@ class Engine:
             done.append(f"{opening[1]} is geopend" + (" in Chrome" if opening[0] == "website" else ""))
             for _ in range(5):  # give the app or page a moment to appear; the loop can still wait longer
                 self.check(job)
-                time.sleep(0.3)
+                pause(0.3)
 
         with self.pointer.during("follow"):
             return run_agent(goal, decide, open_target, lambda: self.check(job), event, done=done)
@@ -1025,7 +1035,9 @@ class Engine:
         with self.pointer.during("follow"):
             result, pending = run_mail_task(request, store=self.store, think=think, write=write,
                                             open_compose=open_compose, automate=automate,
-                                            check=lambda: self.check(job), event=event, confirm=confirm)
+                                            check=lambda: self.check(job), event=event, confirm=confirm,
+                                            open_page=lambda address: self.desktop_step(
+                                                job, ("website", "Google", address), event))
         if pending:
             event("mail-draft", pending)
         return result

@@ -166,3 +166,34 @@ def material(found, limit=3500):
             piece += "\n" + source["text"][:1200]
         pieces.append(piece)
     return "\n\n".join(pieces)[:limit]
+
+
+def pause(seconds):
+    import time
+    time.sleep(seconds)
+
+
+def via_browser(query, open_page, automate, check, wait=12):
+    """Search in the user's own Chrome and read the results from the screen.
+
+    Used when the plain search engines give nothing (some networks are treated as automated visitors).
+    """
+    import time
+    address = "https://www.google.com/search?" + urlencode({"q": query, "hl": "nl"})
+    open_page(address)
+    deadline = time.monotonic() + wait
+    words = [word for word in re.findall(r"\w+", query.casefold()) if len(word) >= 4][:3]
+    while time.monotonic() < deadline:
+        check()
+        windows = automate({"action": "windows"}).get("windows", [])
+        window = next((row for row in windows if row.get("active") and "google" in row["title"].casefold()
+                       and all(word in row["title"].casefold() for word in words)), None)
+        if window:
+            pause(1.0)  # let the results finish rendering
+            text = str(automate({"action": "read", "window": window["id"]}).get("text") or "")
+            if text.strip():
+                return {"query": query, "sources": [{"title": "Google: " + query, "url": address, "snippet": "",
+                                                     "text": text[:6000]}], "window": window}
+            return {"query": query, "sources": []}
+        pause(0.5)
+    return {"query": query, "sources": []}

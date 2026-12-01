@@ -44,6 +44,20 @@ class LooksThingsUp(TestCase):
         found = research.search("bib", fetcher=lambda address: "<html>geen resultaten</html>" if "duckduckgo" in address else bing)
         self.assertEqual(found, [{"title": "Bezoek De Krook", "url": url, "snippet": "Open van 10 tot 19 uur."}])
 
+    def test_searches_in_the_users_chrome_when_engines_refuse(self):
+        opened = []
+
+        def automate(action):
+            if action["action"] == "windows":
+                return {"windows": [{"id": 3, "title": "openingsuren bib gent - Google Zoeken - Google Chrome", "active": True}]}
+            if action["action"] == "read":
+                return {"text": "Bibliotheek De Krook\nOpeningsuren: ma-za 10:00-19:00\nzo gesloten"}
+            raise AssertionError(action)
+        with patch("jesse.research.pause"):
+            found = research.via_browser("openingsuren bib gent", opened.append, automate, lambda: None)
+        self.assertTrue(opened[0].startswith("https://www.google.com/search?"))
+        self.assertIn("ma-za 10:00-19:00", found["sources"][0]["text"])
+
     def test_offline_search_finds_nothing(self):
         from urllib.error import URLError
 
@@ -129,7 +143,7 @@ class CarriesOutTheTask(TestCase):
         screen = FakeCompose(contacts)
         opened, events = [], []
         draft = {"onderwerp": "Feestje", "tekst": "Hoi Jan,\n\nZaterdag is het feest om 20 uur.\n\nGroetjes,\nJesse"}
-        with TemporaryDirectory() as folder, patch("jesse.mail_task.time.sleep"), \
+        with TemporaryDirectory() as folder, patch("jesse.mail_task.pause"), \
                 patch("jesse.research.gather", return_value=gathered or {"query": "", "sources": []}):
             store = Store(Path(folder) / "db")
             learning.learn(store, "ik heet Jesse")
@@ -165,6 +179,22 @@ class CarriesOutTheTask(TestCase):
         self.assertEqual(written["opgezochte_feiten"], ["open van 10 tot 19 uur"])
         self.assertIn("**Opgezocht:** open van 10 tot 19 uur ([bron](https://bib.be))", text)
 
+    def test_falls_back_to_searching_in_chrome(self):
+        browser = {"query": "q", "sources": [{"title": "Google: q", "url": "https://www.google.com/search?q=q",
+                                              "snippet": "", "text": "ma-za 10:00-19:00"}]}
+        screen, opened = FakeCompose(), []
+        with TemporaryDirectory() as folder, patch("jesse.mail_task.pause"), \
+                patch("jesse.research.gather", return_value={"query": "q", "sources": []}), \
+                patch("jesse.research.via_browser", return_value=browser) as chrome:
+            text, _ = run_mail_task(
+                mail_request("maak een mail voor jan over de openingsuren van de bib"), store=Store(Path(folder) / "db"),
+                think=lambda prompt, payload: {"feiten": ["ma-za 10:00-19:00"], "bron": "https://www.google.com/search?q=q"},
+                write=lambda payload: {"onderwerp": "Openingsuren", "tekst": "Hoi Jan"}, open_compose=opened.append,
+                automate=screen.automate, check=lambda: None, event=lambda kind, data: None, confirm=lambda q: False,
+                open_page=lambda address: None)
+        chrome.assert_called_once()
+        self.assertIn("ma-za 10:00-19:00", text)
+
     def test_unknown_address_is_never_sent(self):
         text, pending, _, _, screen = self.run_task("stuur oma een mail met de groeten", contacts=())
         self.assertFalse(screen.sent)
@@ -183,7 +213,7 @@ class SendsAfterYes(TestCase):
             store.event("1" * 32, "mail-draft", {"service": "Gmail", "to": "jan.peeters@example.com",
                                                  "subject": "Feestje", "window": 5, "title": "Nieuw bericht - Gmail"})
             store.finish("1" * 32, "chat", "Zal ik hem versturen?", None)
-            with patch("jesse.engine.automate", screen.automate), patch("jesse.mail_task.time.sleep"):
+            with patch("jesse.engine.automate", screen.automate), patch("jesse.mail_task.pause"):
                 exam.ask("ja", "chat")
             self.assertTrue(screen.sent)
             reply = store.query("SELECT text FROM messages WHERE conversation='chat' AND role='assistant' ORDER BY id DESC LIMIT 1")

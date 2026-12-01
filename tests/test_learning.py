@@ -131,7 +131,7 @@ class LearningInChat(TestCase):
                     open_target('YouTube')  # still limited to what was asked
                 return 'Gereed.'
 
-            with patch('jesse.engine.run_agent', agent), patch('jesse.engine.time.sleep'):
+            with patch('jesse.engine.run_agent', agent), patch('jesse.engine.pause'):
                 exam.ask('open huiswerk en klik op Nieuw')
             # Jesse opens the taught destination himself first; the task loop continues from there.
             self.assertEqual(goals, [('open Google Docs en klik op Nieuw', ['Google Docs is geopend in Chrome'])])

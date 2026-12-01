@@ -25,6 +25,11 @@ ORGANISATION = re.compile(r"^(?:de|het)\s|\b(?:bib|bibliotheek|gemeente|stad|sch
                           r"dokter|huisarts|tandarts|bank|kapper|restaurant|hotel|club|vereniging|zwembad|museum|bedrijf|"
                           r"firma|garage|apotheek|ziekenhuis|universiteit|hogeschool|bioscoop|kinepolis|webshop)\b", re.I)
 GMAIL = "https://mail.google.com/mail/u/0/?view=cm&fs=1&"
+
+
+def pause(seconds):
+    """Wait for the screen; tests replace this instead of time.sleep (which would affect every thread)."""
+    time.sleep(seconds)
 OUTLOOK = "https://outlook.live.com/mail/0/deeplink/compose?"
 
 WRITE_PROMPT = """Je schrijft een e-mail namens de gebruiker. Geef JSON met "onderwerp" en "tekst", allebei in het Nederlands
@@ -34,7 +39,10 @@ als die in de context staat. Gebruik de opgezochte feiten letterlijk waar ze nod
 afspraken, adressen of namen. Geen placeholders tussen haakjes. Kort en duidelijk, tenzij om een lange mail gevraagd is.
 Een vraag aan de ontvanger stel je als vraag; je beantwoordt die niet zelf.
 "onderwerp" is kort en concreet (hoogstens 6 woorden), zoals "Openingsuren van de bib", nooit een zin die met "over" begint.
-Zijn er geen opgezochte feiten, beweer dan niet dat je iets hebt opgezocht of dat er informatie onder staat."""
+Zijn er geen opgezochte feiten, beweer dan niet dat je iets hebt opgezocht of dat er informatie onder staat.
+Schrijf natuurlijk Nederlands zoals een mens het zegt. Voorbeeld voor "dat ik vandaag ziek ben" aan Karel:
+{"onderwerp": "Ziek vandaag", "tekst": "Beste Karel,\n\nIk ben vandaag helaas ziek en kan niet komen werken. Ik laat je
+morgen weten hoe het gaat.\n\nMet vriendelijke groet,\nJesse"}"""
 QUERY_PROMPT = """Maak één korte zoekopdracht voor een zoekmachine om op te zoeken wat deze e-mail nodig heeft.
 Geef JSON {"zoekopdracht": "..."}. Gebruik de woonplaats uit de context bij plaatselijke dingen (een bib, een winkel)."""
 FACTS_PROMPT = """Je krijgt zoekresultaten. Haal er alleen de feiten uit die deze e-mail nodig heeft.
@@ -193,7 +201,7 @@ def wait_for_compose(automate, check, service, seconds=15):
                       None)
         if window:
             return window
-        time.sleep(0.5)
+        pause(0.5)
     return None
 
 
@@ -206,11 +214,11 @@ def fill_recipient(automate, check, window, name):
     if not field.get("focused"):
         automate({"action": "click", "window": window["id"], "element": field["id"], "label": field["label"],
                   "cursor": True, "expected_title": window["title"]})
-        time.sleep(0.3)
+        pause(0.3)
     check()
     automate({"action": "type", "window": window["id"], "text": name, "cursor": True, "expected_title": window["title"]})
     for _ in range(8):  # the contact list appears while typing
-        time.sleep(0.4)
+        pause(0.4)
         check()
         controls = automate({"action": "inspect", "window": window["id"]}).get("controls", [])
         suggestion, address = pick_suggestion(controls, name)
@@ -227,7 +235,7 @@ def send_draft(automate, check, window, subject):
     check()
     automate({"action": "keys", "window": window["id"], "keys": ["CTRL", "ENTER"], "expected_title": window["title"]})
     for _ in range(12):
-        time.sleep(0.5)
+        pause(0.5)
         windows = automate({"action": "windows"}).get("windows", [])
         current = next((row for row in windows if row["id"] == window["id"]), None)
         if not current:
@@ -261,9 +269,19 @@ def summary(request, draft, service, address, facts, source, sent, typed):
     return "\n\n".join(lines)
 
 
-def run_mail_task(request, *, store, think, write, open_compose, automate, check, event, confirm):
+def run_mail_task(request, *, store, think, write, open_compose, automate, check, event, confirm, open_page=None):
     """Carry out the whole task. think(prompt, payload) -> dict from the model; write(...) -> draft dict."""
     name, city = personal(store)
+
+    def look_up(query):
+        found = research.gather(query, pages=2)
+        if not found["sources"] and open_page:
+            event("progress", {"text": f"🌐 Ik zoek het zelf op in Chrome: {query}…"})
+            try:
+                found = research.via_browser(query, open_page, automate, check)
+            except (ValueError, OSError, RuntimeError):
+                found = {"query": query, "sources": []}
+        return found
     service = request["service"] or "Gmail"
     facts, source = [], None
     address = request["email"] or (remembered_address(store, request["to"]) if request["to"] else None)
@@ -272,7 +290,11 @@ def run_mail_task(request, *, store, think, write, open_compose, automate, check
     # Look up an organisation's address ("de bib") when nothing is known.
     if not address and request["to"] and ORGANISATION.search(request["to"]):
         event("progress", {"text": f"🔎 Het e-mailadres van {request['to']} opzoeken…"})
-        found = research.gather(contact_query(request["to"], city), pages=2)
+        found = look_up(contact_query(request["to"], city))
+        # Only pages about this recipient count: "de gemeente" must not get the library's address.
+        wanted = [word for word in re.findall(r"\w+", request["to"].casefold()) if len(word) >= 3 and word not in ("van", "het")]
+        found["sources"] = [item for item in found["sources"] if any(word in (
+            item["title"] + " " + item["url"] + " " + item.get("snippet", "")).casefold() for word in wanted)]
         addresses = research.emails_in(found)
         if addresses:
             address = addresses[0]
@@ -288,7 +310,7 @@ def run_mail_task(request, *, store, think, write, open_compose, automate, check
             query = None
         query = query if isinstance(query, str) and 3 <= len(query) <= 120 else lookup_query(request, city)
         event("progress", {"text": f"🔎 Even opzoeken: {query}…"})
-        found = research.gather(query, pages=2)
+        found = look_up(query)
         if found["sources"]:
             try:
                 extracted = think(FACTS_PROMPT, {"e-mail": request["topic"], "zoekresultaten": research.material(found)}) or {}

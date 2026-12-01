@@ -684,6 +684,8 @@ def perform(action, target, *, check=lambda: None):
                 "- **Openen:** websites, apps, games, YouTube-kanalen en mappen. Probeer ‘open MrBeast’ of ‘zet Netflix aan’.\n"
                 "- **Zoeken:** op YouTube of Google, bijvoorbeeld ‘zoek katten op YouTube’.\n"
                 "- **Vragen beantwoorden:** ik zoek feiten op Wikipedia op en reken sommen exact uit.\n"
+                "- **Mails:** een mail schrijven voor iemand, opzoeken wat erin moet, Gmail of Outlook openen en alles invullen. "
+                "Versturen doe ik pas na jouw OK. Probeer ‘maak een mail voor Jan over de openingsuren van de bib’.\n"
                 "- **Maken:** afbeeldingen, documenten (PDF, Word, Excel, PowerPoint), voice-overs, korte video's en muziek.\n"
                 "- **Je pc:** screenshots, foto's bekijken, vensters bedienen, bestanden naar de Prullenbak en je pc afsluiten.\n\n"
                 "Zeg maar wat je wilt!", None)
