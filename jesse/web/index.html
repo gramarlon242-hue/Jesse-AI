@@ -101,7 +101,7 @@
       </form>
       <div id="notes" class="list"></div>
       <form id="semantic-form" class="panel stack">
-        <label for="semantic-query">Inhoudelijk zoeken in notities</label><input id="semantic-query" required maxlength="800">
+        <label for="semantic-query">Zoeken in geheugen</label><input id="semantic-query" required maxlength="800">
         <button type="submit" class="subtle">Zoeken met lokaal model</button>
       </form>
       <div id="semantic-results" class="list"></div>
@@ -112,8 +112,25 @@
       <div id="models" class="list" aria-live="polite"></div>
       <div data-desktop hidden class="panel button-row">
         <label class="muted"><input id="use-vulkan" type="checkbox"> Vulkan-versnelling bij opnieuw openen</label>
+        <label class="muted"><input id="use-cuda" type="checkbox"> CUDA bij opnieuw openen (download 763 MB)</label>
         <span id="graphics-status" class="muted"></span>
       </div>
+      <div class="panel stack" data-desktop hidden>
+        <label for="chat-choice">Chatmodel bij de volgende start</label>
+        <select id="chat-choice"></select><p id="choice-status" role="status"></p>
+      </div>
+      <details class="panel" data-desktop hidden>
+        <summary>Eigen antwoorden trainen met Unsloth</summary>
+        <p>Download de installatiehulp hieronder. De eerste training haalt Python, trainingssoftware en Qwen 4B op. Dit vraagt meerdere GB vrije ruimte en geschikte trainingshardware. Je voorbeelden worden lokaal verwerkt.</p>
+        <form id="example-form" class="stack">
+          <label for="train-question">Voorbeeldvraag</label><textarea id="train-question" required maxlength="2000"></textarea>
+          <label for="train-answer">Gewenst antwoord</label><textarea id="train-answer" required maxlength="2000"></textarea>
+          <button type="submit">Voorbeeld toevoegen</button>
+        </form>
+        <ol id="examples"></ol>
+        <div class="button-row"><button id="train-start" disabled>Trainen met deze voorbeelden</button>
+        <button id="train-stop" disabled>Training stoppen</button></div><p id="train-status" role="status"></p>
+      </details>
       <h2 class="subheading">Mediapakketten</h2><div id="resources" class="list"></div>
     </section>
     <section class="view page" id="view-projects" hidden>
@@ -129,6 +146,12 @@
       <form id="browser-form" class="panel stack">
         <label for="browser-address">Webadres</label><input id="browser-address" placeholder="https://example.com" required maxlength="2048">
         <div class="button-row"><button type="submit" class="primary">Lezen</button><button id="browser-interactive" data-desktop hidden type="button" class="subtle">Openen in Chrome</button><button id="browser-back" type="button" class="subtle" disabled>Terug</button><button id="browser-summary" type="button" class="subtle" disabled>Samenvatten in chat</button></div>
+      </form>
+      <form class="panel stack" id="playwright-form" data-desktop hidden>
+        <label for="search-site">Zoeken met Playwright in Chrome</label>
+        <select id="search-site"><option value="google">Google</option><option value="youtube">YouTube-video</option></select>
+        <input id="chrome-query" aria-label="Zoekterm" maxlength="500" required>
+        <button type="submit">Zoeken en openen</button>
       </form>
       <div class="list" id="browser-page" aria-live="polite"></div>
     </section>

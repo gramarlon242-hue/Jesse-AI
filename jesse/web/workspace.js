@@ -131,6 +131,7 @@ const windowsWorkspace = (() => {
   async function resources() {
     clearTimeout(resourceTimer);
     if (state.view !== "models") return;
+    if (trainingRunning) await refreshModels();
     const rows = await api("/api/resources");
     $("#resources").replaceChildren(...rows.map((pack) => {
       const row = element("div", undefined, "row");
@@ -355,13 +356,42 @@ const windowsWorkspace = (() => {
       showError(error);
     });
   });
+  $("#use-cuda").addEventListener("change", (event) => {
+    const control = event.target;
+    void api("/api/cuda", "POST", {enabled: control.checked}).then(resources).catch(error => {
+      control.checked = !control.checked;
+      showError(error);
+    });
+  });
+  $("#chat-choice").onchange = async (event) => {
+    try {
+      await api("/api/chat-model", "POST", {name: event.target.value});
+      $("#choice-status").textContent = "Opgeslagen. Klik op Opnieuw starten om dit model te laden.";
+    } catch (error) { showError(error); await refreshModels(); }
+  };
+  form("#example-form", async (node) => {
+    if (trainingExamples.length >= 128) throw new Error("Maximaal 128 voorbeelden per training.");
+    trainingExamples.push({vraag: $("#train-question").value.trim(), antwoord: $("#train-answer").value.trim()});
+    node.reset();
+    renderExamples();
+  });
+  $("#train-start").onclick = () => {
+    $("#train-start").disabled = true;
+    void api("/api/train", "POST", {examples: trainingExamples}).then(refreshModels).catch(error => {
+      showError(error); renderExamples();
+    });
+  };
+  $("#train-stop").onclick = () => void api("/api/train-stop", "POST", {}).then(refreshModels).catch(showError);
+  form("#playwright-form", async () => {
+    await api("/api/search-chrome", "POST", {site: $("#search-site").value, query: $("#chrome-query").value});
+  });
   form("#semantic-form", async () => {
     const list = $("#semantic-results");
-    list.replaceChildren(element("p", "Notities lokaal doorzoeken…", "muted"));
+    list.replaceChildren(element("p", "Geheugen lokaal doorzoeken…", "muted"));
     try {
       const rows = await api("/api/note-search", "POST", {query: $("#semantic-query").value});
-      list.replaceChildren(...(rows.length ? rows.map((row) => element("p", row.text, "row content"))
-        : [element("p", "Geen notities beschikbaar.", "muted")]));
+      list.replaceChildren(...(rows.length ? rows.map((row) => element("p", (row.source ? row.source + " · " : "") + row.text, "row content"))
+        : [element("p", "Geen resultaten beschikbaar.", "muted")]));
     } catch (error) {
       list.replaceChildren();
       throw error;

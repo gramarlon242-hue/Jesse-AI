@@ -32,7 +32,11 @@ Bij het openen van een programma of website laat Jesse op de Windows-desktop een
 
 De Windows-installer bevat de beeldengine. Kies **Afbeelding genereren** of vraag in Chat om een afbeelding. Jesse haalt het DreamShaper LCM-beeldmodel van circa 1,6 GB bij de eerste opdracht automatisch op. Als het eerdere Stable Diffusion-model al volledig is opgehaald, gebruikt Jesse dat lokale bestand. Via **Modellen → Mediapakketten** kun je de download volgen, vooraf starten of pauzeren en hervatten. Daarna maakt Jesse afbeeldingen offline. Diezelfde app beheert ook de pakketten voor Whisper, H.264-video en semantisch zoeken. [Modelkaart](https://huggingface.co/haven-ai-companion/dreamshaper8-lcm-gguf)
 
-Onder **Modellen** kun je ook het optionele Vulkan-pakket inschakelen. Het profiel wordt bij een volledige herstart toegepast. Jesse valt terug op CPU als er geen geschikte Vulkan-GPU is of de Vulkan-engine niet kan starten.
+Onder **Modellen → Chatmodel bij de volgende start** zie je de beschikbare downloads. **Automatisch** houdt rekening met de beschikbare ruimte en het geheugen. Je kunt zelf Qwen3.5-9B (5,68 GB) of Qwen3.8-27B (16,56 GB) kiezen. Met **Opnieuw starten** wordt je keuze geladen. Grotere modellen vragen meer werkgeheugen en kunnen langer nadenken. Via **Modellen** kun je Vulkan of NVIDIA CUDA inschakelen. Na het downloaden en herstarten probeert Jesse de ingeschakelde engines en kan hij terugvallen op CPU.
+
+- **Geheugen** kan met het E5-small-pakket op betekenis zoeken in notities, recente gesprekken en eerder gelezen documenten. In chat haalt Jesse alleen passende passages op uit notities en het huidige gesprek.
+- **Browser** kan met het Playwright-pakket op Google zoeken of een gevonden YouTube-video openen in Chrome. Een pagina die toestemming vraagt kan de zoekactie onderbreken.
+- **Modellen → Eigen antwoorden trainen met Unsloth** gebruikt uitsluitend de vragen en gewenste antwoorden die je zelf toevoegt. Installeer de trainingshulp, voeg voorbeelden toe en start de training. De eerste training downloadt een aparte Python-omgeving, de trainingssoftware en het 4B-basismodel. Dit vereist geschikte trainingshardware en extra schijfruimte. Na een geslaagde training kun je de optie **Qwen3.5-4B met eigen training** kiezen en op **Opnieuw starten** klikken. Je kunt altijd terugschakelen naar het basismodel.
 
 ## Gebruik
 

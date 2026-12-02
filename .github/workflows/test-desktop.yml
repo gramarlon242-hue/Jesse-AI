@@ -64,6 +64,7 @@ jobs:
       - run: python -m unittest tests.test_desktop_agent tests.test_task_plans
       - run: python windows/test_desktop_automation.py
       - run: python windows/test_chrome_and_apps.py
+      - run: python windows/test_local_integrations.py
   verify-updates:
     strategy:
       matrix:

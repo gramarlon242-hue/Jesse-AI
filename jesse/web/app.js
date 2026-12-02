@@ -202,13 +202,41 @@ function makeToolViews(tools) {
   }
 }
 
+const trainingExamples = [];
+let trainingRunning = false;
+function updateTraining(info) {
+  trainingRunning = info.running;
+  $("#train-status").textContent = info.error || (info.cancelled ? "Training gestopt." : info.running ? "Training loopt…" :
+    info.available ? "Eigen adapter beschikbaar bij Chatmodel." : "");
+  $("#train-stop").disabled = !info.running;
+  $("#train-start").disabled = info.running || !trainingExamples.length;
+}
+function renderExamples() {
+  $("#examples").replaceChildren(...trainingExamples.map((example, i) => {
+    const row = element("li");
+    row.append(element("strong", example.vraag), element("p", example.antwoord));
+    const remove = element("button", "Verwijder voorbeeld");
+    remove.onclick = () => { trainingExamples.splice(i, 1); renderExamples(); };
+    row.append(remove);
+    return row;
+  }));
+  $("#train-start").disabled = trainingRunning || !trainingExamples.length;
+}
+
 async function refreshModels() {
   const data = await api("/api/models");
   state.modelCount = data.models.length;
   if (data.desktop_setup) state.setup = data.desktop_setup;
+  const choice = $("#chat-choice");
+  choice.replaceChildren(new Option("Automatisch", "auto"), ...data.choices.map(model =>
+    new Option(model.name + " · " + (model.size / 1e9).toFixed(1) + " GB", model.name)));
+  if (data.training.available) choice.add(new Option("Qwen3.5-4B met eigen training", "trained"));
+  choice.value = data.chat_choice;
+  $("#use-cuda").checked = data.cuda;
+  updateTraining(data.training);
   $("#use-vulkan").checked = data.vulkan === true;
-  $("#graphics-status").textContent = data.desktop_setup?.device ?
-    "Actief: " + data.desktop_setup.device : "";
+  $("#graphics-status").textContent = data.desktop_setup?.state === "done" ?
+    "Engine: " + data.desktop_setup.device + (data.desktop_setup.adapter ? " · eigen training" : "") : "";
   renderSetup();
   const target = $("#models");
   const h = data.hardware;

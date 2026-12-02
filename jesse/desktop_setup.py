@@ -58,6 +58,11 @@ SMART = Model("Qwen3.5-9B", "Qwen3.5-9B-Q4_K_M.gguf", "3885219b6810b007914f3a795
               5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
               "unsloth/Qwen3.5-9B-GGUF")
 
+EXPERT = Model("Qwen3.8-27B", "Qwen3.8-27B-UD-Q4_K_M.gguf", "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+               16564259744, "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
+               "unsloth/Qwen3.8-27B-GGUF")
+CHAT_MODELS = {model.name: model for model in (COMPACT, ASSISTANT, DETAILED, SMART, EXPERT)}
+
 
 def preferred_chat_model(ram, data, threads=0):
     folder = data / "models"
@@ -83,9 +88,12 @@ def automatic_vulkan(hardware):
 
 
 class DesktopSetup:
-    def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False):
+    def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False, choice=None, cuda_runtime=None, adapter=None):
         self.runtime = runtime
         self.gpu_runtime = gpu_runtime
+        self.adapter = adapter
+        self.cuda_runtime = cuda_runtime
+        self.explicit_choice = choice is not None
         self.device = "CPU"
         self.directory = data / "models"
         self.vision = vision
@@ -95,7 +103,7 @@ class DesktopSetup:
         ram = hardware.get("ram_bytes") or 0
         # Two engines may run (chat and vision). Do not let each grow an 8 GiB prompt archive.
         self.cache_mib = max(128, min(1024, int(ram) // (32 * 1024**2)))
-        self.preferred = VISION if vision else preferred_chat_model(ram, data, hardware["threads"] or 0)
+        self.preferred = VISION if vision else choice or preferred_chat_model(ram, data, hardware["threads"] or 0)
         self.upgrade = None
         self.model = self.preferred
         self.lock = threading.Lock()
@@ -113,7 +121,7 @@ class DesktopSetup:
             if self.state == "done" and self.process.poll() is not None:
                 self.state = "failed"
                 self.detail = "Het lokale model is gestopt. Probeer opnieuw."
-            return {"state": self.state, "detail": self.detail, "model": self.model.name, "device": self.device}
+            return {"adapter": bool(self.adapter), "state": self.state, "detail": self.detail, "model": self.model.name, "device": self.device}
 
     def set_status(self, state, detail):
         with self.lock:
@@ -161,7 +169,7 @@ class DesktopSetup:
             model = self.preferred
             target = self.directory / model.filename
             current = self.directory / DETAILED.filename
-            if model is SMART and not verified_file(target, SMART) and verified_file(current, DETAILED):
+            if not self.explicit_choice and model is SMART and not verified_file(target, SMART) and verified_file(current, DETAILED):
                 # Keep chatting with the 4B model now; the smarter model downloads quietly for the next start.
                 self.upgrade = threading.Thread(target=self.fetch_quietly, args=(SMART, target), daemon=True)
                 self.upgrade.start()
@@ -177,6 +185,8 @@ class DesktopSetup:
                         raise RuntimeError(f"Er is onvoldoende vrije ruimte voor {model.name}.")
                     download_model(model, target, self.stopped, self.set_status)
             except (OSError, RuntimeError):
+                if self.explicit_choice:
+                    raise
                 fallbacks = ((DETAILED, ASSISTANT, COMPACT, STANDARD, LIGHT) if model is SMART else
                              (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT))
                 for fallback in fallbacks:
@@ -192,12 +202,14 @@ class DesktopSetup:
                     raise
             if self.stopped.is_set():
                 return
-            if self.gpu_runtime and vulkan_available(self.gpu_runtime):
+            for runtime, backend in ((self.cuda_runtime, "CUDA"), (self.gpu_runtime, "Vulkan")):
+                if not runtime or not accelerator_available(runtime, backend):
+                    continue
                 try:
-                    if self.launch(target, self.gpu_runtime, "Vulkan"):
+                    if self.launch(target, runtime, backend):
                         return
                 except (OSError, RuntimeError):
-                    logging.warning("De Vulkan-engine is teruggevallen op CPU.", exc_info=True)
+                    logging.warning("%s kon het model niet starten.", backend, exc_info=True)
             self.launch(target, self.runtime, "CPU")
         except RuntimeError as exc:
             self.set_status("failed", str(exc))
@@ -255,14 +267,15 @@ class DesktopSetup:
             self.process = subprocess.Popen([
                 str(runtime), "--model", str(target), "--alias", self.model.name,
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
-                "--ctx-size", "8192" if self.model is SMART else "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
+                "--ctx-size", "8192" if self.model in (SMART, EXPERT) else "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
                 "--parallel", "1", "--threads", str(self.threads),
                 "--cache-ram", str(self.cache_mib),
-                "--n-gpu-layers", "auto" if device == "Vulkan" else "0", "--no-webui", *vision_args,
+                "--n-gpu-layers", "auto" if device in ("Vulkan", "CUDA") else "0", "--no-webui", *vision_args,
+                *(["--lora", str(self.adapter)] if self.adapter else []),
             ], cwd=runtime.parent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 creationflags=NO_CONSOLE)
             process = self.process
-        deadline = time.monotonic() + (35 if device == "Vulkan" else 120)
+        deadline = time.monotonic() + (240 if self.model is EXPERT else 120)
         while not self.stopped.is_set() and time.monotonic() < deadline:
             if process.poll() is not None:
                 logging.error("Local desktop model process exited with code %s", process.returncode)
@@ -283,11 +296,11 @@ class DesktopSetup:
             raise RuntimeError("Het lokale model startte niet op tijd. Probeer opnieuw.")
 
 
-def vulkan_available(runtime):
+def accelerator_available(runtime, backend):
     try:
         result = subprocess.run([str(runtime), "--list-devices"], cwd=runtime.parent,
                                 capture_output=True, timeout=10, creationflags=NO_CONSOLE, check=True)
-        return any(re.search(rb"\bVulkan\d+\s*:", line, re.I)
+        return any(re.search(rb"\b" + backend.encode("ascii") + rb"\d+\s*:", line, re.I)
                    and not re.search(rb"llvmpipe|lavapipe|software|basic render|warp", line, re.I)
                    for line in (result.stdout + result.stderr).splitlines())
     except (OSError, subprocess.SubprocessError):

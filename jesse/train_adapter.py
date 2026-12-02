@@ -1,0 +1,80 @@
+"""Train text responses for the exact Qwen3.5-4B backbone and export an MLP LoRA for llama.cpp."""
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+
+def export_adapter(weights, target):
+    import gguf
+    import numpy as np
+
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        file = Path(temp) / "adapter.gguf"
+        writer = gguf.GGUFWriter(file, "qwen35")
+        writer.add_type(gguf.GGUFType.ADAPTER)
+        writer.add_string("adapter.type", "lora")
+        writer.add_float32("adapter.lora.alpha", 8.0)
+        pairs = {}
+        for name, tensor in weights.items():
+            match = re.search(r"\.layers\.(\d+)\.mlp\.down_proj\.lora_([AB])\.weight$", name)
+            if not match or tensor.ndim != 2 or not np.isfinite(tensor).all():
+                raise ValueError("Onverwachte adaptergewichten: " + name)
+            layer, side = match.groups()
+            if tensor.shape[0 if side == "A" else 1] != 8:
+                raise ValueError("De getrainde adapter heeft een onverwachte rang.")
+            pairs.setdefault(layer, set()).add(side)
+            writer.add_tensor(f"blk.{layer}.ffn_down.weight.lora_{side.lower()}",
+                              tensor)
+        if not pairs or any(sides != {"A", "B"} for sides in pairs.values()):
+            raise ValueError("De getrainde adapter is onvolledig.")
+        try:
+            writer.write_header_to_file()
+            writer.write_kv_data_to_file()
+            writer.write_tensors_to_file()
+        finally:
+            writer.close()
+        file.replace(target)
+
+
+def train(examples, target):
+    from unsloth import FastVisionModel
+    import torch
+
+    model, processor = FastVisionModel.from_pretrained(
+        "Qwen/Qwen3.5-4B", revision="851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+        load_in_4bit=True, max_seq_length=1536, trust_remote_code=False)
+    modules = [name for name, _ in model.named_modules()
+               if re.search(r"\.layers\.\d+\.mlp\.down_proj$", name) and "visual" not in name]
+    if not modules:
+        raise ValueError("De verwachte taallagen ontbreken.")
+    model = FastVisionModel.get_peft_model(model, target_modules=modules, r=8, lora_alpha=8,
+                                           lora_dropout=0, bias="none", random_state=3407)
+    FastVisionModel.for_training(model)
+    tokenizer = getattr(processor, "tokenizer", processor)
+    optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=0.0001)
+    for row in examples:
+        prompt = tokenizer.apply_chat_template([{"role": "user", "content": row["vraag"]}],
+                    tokenize=False, add_generation_prompt=True, enable_thinking=False)
+        inputs = tokenizer.encode(prompt, add_special_tokens=False)
+        reply = tokenizer.encode(row["antwoord"], add_special_tokens=False) + [tokenizer.eos_token_id]
+        if len(inputs) + len(reply) > 1536:
+            raise ValueError("Kort dit trainingsvoorbeeld in tot 1536 tokens.")
+        ids = torch.tensor([inputs + reply], device=model.device)
+        labels = ids.clone()
+        labels[:, :len(inputs)] = -100
+        loss = model(input_ids=ids, labels=labels, use_cache=False).loss
+        if not torch.isfinite(loss):
+            raise ValueError("De trainingsberekening is mislukt.")
+        loss.backward()
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+    from peft import get_peft_model_state_dict
+    weights = {name: tensor.detach().cpu().half().contiguous().numpy()
+               for name, tensor in get_peft_model_state_dict(model).items()}
+    export_adapter(weights, target)
+
+
+if __name__ == "__main__":
+    train(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]))
