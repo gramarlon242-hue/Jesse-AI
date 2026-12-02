@@ -2,7 +2,6 @@ package updates
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -22,6 +21,8 @@ import (
 
 const maxInstaller = 100 * 1024 * 1024
 const downloadRoot = "https://raw.githubusercontent.com/gramarlon242-hue/Jesse-AI/"
+const manifestName = "latest-v2.json"
+const maxManifest = 256 * 1024
 
 var (
 	releaseVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)
@@ -29,16 +30,17 @@ var (
 	sha256Hex      = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-type release struct {
+type Release struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
 	SHA256  string `json:"sha256"`
 	Size    int64  `json:"size"`
 }
+type release = Release
 
 type signedRelease struct {
-	Manifest  string `json:"manifest"`
-	Signature string `json:"signature"`
+	Manifest    string          `json:"manifest"`
+	Attestation json.RawMessage `json:"attestation"`
 }
 
 type Installer struct {
@@ -54,7 +56,7 @@ func (i Installer) Verify() error {
 
 type Checker struct {
 	client       *http.Client
-	key          ed25519.PublicKey
+	verify       func(context.Context, []byte, json.RawMessage) error
 	root         string
 	installed    string
 	dir          string
@@ -63,10 +65,7 @@ type Checker struct {
 }
 
 func New(installed, directory string) *Checker {
-	key, err := base64.StdEncoding.DecodeString("3Jrq3YMadwp6DTJDcuRP5DsqgW7RqXZDtLLwmXKiNhQ=")
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		panic("Jesse update public key is invalid")
-	}
+	verifier := newAttestationVerifier(filepath.Join(directory, "sigstore"))
 	return &Checker{
 		client: &http.Client{
 			Timeout: 5 * time.Minute,
@@ -74,7 +73,7 @@ func New(installed, directory string) *Checker {
 				return http.ErrUseLastResponse
 			},
 		},
-		key: key, root: downloadRoot, installed: installed, dir: directory, downloadSlot: make(chan struct{}, 1),
+		verify: verifier.verify, root: downloadRoot, installed: installed, dir: directory, downloadSlot: make(chan struct{}, 1),
 	}
 }
 
@@ -135,17 +134,23 @@ func (c *Checker) check(ctx context.Context, query string, downloading func(stri
 		manifestCtx, cancel = context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 	}
-	body, err := c.get(manifestCtx, c.root+"windows-downloads/latest.json"+query)
+	body, err := c.get(manifestCtx, c.root+"windows-downloads/"+manifestName+query)
 	if err != nil {
 		return nil, err
 	}
 	var signed signedRelease
-	err = json.NewDecoder(io.LimitReader(body, 8192)).Decode(&signed)
+	encoded, err := io.ReadAll(io.LimitReader(body, maxManifest+1))
 	body.Close()
 	if err != nil {
 		return nil, fmt.Errorf("read update manifest: %w", err)
 	}
-	info, err := c.authenticate(signed)
+	if len(encoded) > maxManifest {
+		return nil, errors.New("update manifest is too large")
+	}
+	if err := json.Unmarshal(encoded, &signed); err != nil {
+		return nil, err
+	}
+	info, err := c.authenticate(manifestCtx, signed)
 	if err != nil {
 		return nil, err
 	}
@@ -177,15 +182,17 @@ func (c *Checker) check(ctx context.Context, query string, downloading func(stri
 	return installer, nil
 }
 
-func (c *Checker) authenticate(signed signedRelease) (release, error) {
+func (c *Checker) authenticate(ctx context.Context, signed signedRelease) (release, error) {
 	var info release
 	payload, err := base64.StdEncoding.DecodeString(signed.Manifest)
-	if err != nil {
+	if err != nil || len(payload) > 4096 {
 		return info, errors.New("invalid update manifest encoding")
 	}
-	signature, err := base64.StdEncoding.DecodeString(signed.Signature)
-	if err != nil || !ed25519.Verify(c.key, payload, signature) {
-		return info, errors.New("update manifest signature was rejected")
+	if c.verify == nil || len(signed.Attestation) == 0 {
+		return info, errors.New("update manifest has no trusted attestation")
+	}
+	if err := c.verify(ctx, payload, signed.Attestation); err != nil {
+		return info, fmt.Errorf("update attestation rejected: %w", err)
 	}
 	if err := json.Unmarshal(payload, &info); err != nil {
 		return info, err

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -52,13 +53,13 @@ func TestSignedUpdates(t *testing.T) {
 			downloads := 0
 			var bypassedCache atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				if req.URL.Path == "/windows-downloads/latest.json" {
+				if req.URL.Path == "/windows-downloads/latest-v2.json" {
 					if req.URL.Query().Get("restart") != "" {
 						bypassedCache.Store(true)
 					}
 					_ = json.NewEncoder(w).Encode(signedRelease{
-						Manifest:  base64.StdEncoding.EncodeToString(payload),
-						Signature: base64.StdEncoding.EncodeToString(signature),
+						Manifest:    base64.StdEncoding.EncodeToString(payload),
+						Attestation: proof(signature),
 					})
 					return
 				}
@@ -75,7 +76,7 @@ func TestSignedUpdates(t *testing.T) {
 			}))
 			defer server.Close()
 			checker := &Checker{
-				client: server.Client(), key: public, root: server.URL + "/",
+				client: server.Client(), verify: testVerifier(public), root: server.URL + "/",
 				installed: tc.installed, dir: t.TempDir(), downloadSlot: make(chan struct{}, 1),
 			}
 			update, err := checker.CheckFresh(context.Background())
@@ -123,7 +124,7 @@ func TestPublishedUpdate(t *testing.T) {
 	if err := update.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	update, err = New(version, dir).Check(ctx)
+	update, err = New(version, dir).CheckFresh(ctx)
 	if err != nil || update != nil {
 		t.Fatalf("Current version should not offer an update: %v, %v", update, err)
 	}
@@ -138,8 +139,8 @@ func TestRestartCanLeaveAnOngoingDownload(t *testing.T) {
 	downloadStarted := make(chan struct{})
 	releaseDownload := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/windows-downloads/latest.json" {
-			json.NewEncoder(w).Encode(signedRelease{base64.StdEncoding.EncodeToString(payload), base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))})
+		if r.URL.Path == "/windows-downloads/latest-v2.json" {
+			json.NewEncoder(w).Encode(signedRelease{base64.StdEncoding.EncodeToString(payload), proof(ed25519.Sign(priv, payload))})
 			return
 		}
 		close(downloadStarted)
@@ -149,7 +150,7 @@ func TestRestartCanLeaveAnOngoingDownload(t *testing.T) {
 	defer server.Close()
 	defer close(releaseDownload)
 	checker := New("1.2.2", t.TempDir())
-	checker.client, checker.root, checker.key = server.Client(), server.URL+"/", pub
+	checker.client, checker.root, checker.verify = server.Client(), server.URL+"/", testVerifier(pub)
 	done := make(chan error, 1)
 	go func() { _, err := checker.Check(context.Background()); done <- err }()
 	<-downloadStarted
@@ -167,5 +168,26 @@ func TestRestartCanLeaveAnOngoingDownload(t *testing.T) {
 	update, err := checker.ForRestart(context.Background(), func(string) { t.Error("contacted offline server") })
 	if err != nil || update == nil || update.Verify() != nil {
 		t.Fatalf("offline restart lost staged update: %v %v", update, err)
+	}
+}
+
+// Transport/caching tests use an isolated signing key through the verifier seam.
+// Sigstore certificate, provenance and identity checks have their own crypto tests.
+func proof(signature []byte) json.RawMessage {
+	encoded, _ := json.Marshal(base64.StdEncoding.EncodeToString(signature))
+	return encoded
+}
+
+func testVerifier(public ed25519.PublicKey) func(context.Context, []byte, json.RawMessage) error {
+	return func(ctx context.Context, payload []byte, proof json.RawMessage) error {
+		var encoded string
+		if json.Unmarshal(proof, &encoded) != nil {
+			return errors.New("bad proof")
+		}
+		sig, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || !ed25519.Verify(public, payload, sig) {
+			return errors.New("signature rejected")
+		}
+		return nil
 	}
 }

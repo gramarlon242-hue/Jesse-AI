@@ -1,76 +1,87 @@
-# Every push to main with a higher version in jesse/__init__.py is tested, built, signed and rolled out.
-# Installed Jesse apps pick it up within fifteen minutes or right away with "Opnieuw starten".
-# Needs the repository secret JESSE_UPDATE_KEY: the Ed25519 private key (PEM) that signed earlier updates.
+# Bootstrap 0.7.20 once by hand. Future main releases are attested and installed automatically.
 name: Windows-update publiceren
-
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 permissions:
   contents: write
-
+  id-token: write
+  attestations: write
 concurrency:
   group: windows-release
   cancel-in-progress: false
-
 jobs:
   release:
+    if: github.repository == 'gramarlon242-hue/Jesse-AI' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
-
-      - name: Documentlezer installeren
-        run: python -m pip install --require-hashes -r requirements.txt
-
-      - name: Tests
-        run: python -m unittest discover -s tests -p 'test_*.py'
-
+          python-version: '3.13'
       - name: Is deze versie nieuw?
         id: version
         run: python windows/release_check.py version --repo "$GITHUB_REPOSITORY"
-
-      - name: Sleutel controleren
-        if: steps.version.outputs.publish == 'true'
-        env:
-          JESSE_UPDATE_KEY: ${{ secrets.JESSE_UPDATE_KEY }}
-        run: |
-          if [ -z "$JESSE_UPDATE_KEY" ]; then
-            echo "::error::Het geheim JESSE_UPDATE_KEY ontbreekt. Zet de ondertekeningssleutel onder Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          umask 077
-          printf '%s\n' "$JESSE_UPDATE_KEY" > "$RUNNER_TEMP/update-key.pem"
-          python windows/release_check.py key --key "$RUNNER_TEMP/update-key.pem"
-
       - uses: actions/setup-go@v5
         if: steps.version.outputs.publish == 'true'
         with:
           go-version-file: windows/go.mod
           cache-dependency-path: windows/go.sum
-
+      - name: Documentlezer installeren
+        if: steps.version.outputs.publish == 'true'
+        run: python -m pip install --require-hashes -r requirements.txt
+      - name: Alle tests
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py'
+          cd windows
+          go test ./internal/...
       - name: Windows-installer bouwen
         if: steps.version.outputs.publish == 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q nsis
           python windows/build.py --output dist
-
-      - name: Publiceren en uitrollen
+      - name: Installer en manifest voorbereiden
+        id: prepare
         if: steps.version.outputs.publish == 'true'
         env:
-          TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          windows/publish_release.sh "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            "${{ steps.version.outputs.version }}" dist "$RUNNER_TEMP/update-key.pem" \
-            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}"
-
-      - name: Sleutel opruimen
-        if: always()
-        run: rm -f "$RUNNER_TEMP/update-key.pem"
+          windows/publish_release.sh prepare --remote "https://github.com/${GITHUB_REPOSITORY}.git" \
+            --version "$VERSION" --dist dist --state "$RUNNER_TEMP/jesse-release"
+      - name: Manifest ondertekenen met GitHub-identiteit
+        id: attest
+        if: steps.version.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.prepare.outputs.manifest }}
+          create-storage-record: false
+      - name: Herkomst controleren en automatisch uitrollen
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: windows/publish_release.sh publish --state "$RUNNER_TEMP/jesse-release" --bundle "$BUNDLE"
+      - name: Gepubliceerde update controleren met de app-verifier
+        if: steps.version.outputs.publish == 'true'
+        working-directory: windows
+        env:
+          JESSE_TEST_PUBLISHED_UPDATE: ${{ steps.version.outputs.version }}
+        run: go test ./internal/updates -run TestPublishedUpdate -count=1 -v
+      - name: Installer op de releasepagina zetten
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" dist/JesseAI-Setup-x64.exe dist/JesseAI-Setup-x64.exe.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Jesse AI $VERSION voor Windows" \
+            --notes-file windows/UPDATE_INSTALL.md

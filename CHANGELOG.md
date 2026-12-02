@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.7.20
+
+- Automatische publicatie en updates gebruiken GitHub Actions-attestaties met Sigstore. De app controleert de cryptografische handtekening, een betrouwbare tijd uit het transparantielog, de vaste release-workflow op main, de repository-ID en een GitHub-hosted runner. Het ondertekende manifest bindt versie, installercommit, grootte en SHA-256 aan elkaar. Er hoeft geen permanente privésleutel in een tijdelijke bouwomgeving of een GitHub-geheim te worden bewaard.
+- De nieuwe workflow bouwt, ondertekent, controleert en publiceert een update bij een hogere versie in main. De exacte installer wordt vóór uitrollen gedownload en op grootte en hash gecontroleerd. Dezelfde verificatiecode wordt in de workflow en de Windows-app gebruikt. De installer verschijnt ook op de GitHub-releasepagina.
+- Een periodieke controle van main vangt wijzigingen op waarbij GitHub geen push-workflow start. Zonder nieuwe versie worden de bouw- en teststappen overgeslagen.
+- Eenmalig de herstelinstaller handmatig installeren bij 0.7.19 en ouder. Daarna controleert Jesse bij openen, iedere vijftien minuten en via Opnieuw starten op nieuwe versies. Het oude ondertekende kanaal blijft intact; deze wijziging omzeilt de oude sleutelcontrole niet.
+- Het nieuwe kanaal is latest-v2.json. Ontbrekende, verkeerde of gewijzigde attestaties, een andere repository/workflow/branch, een ongeldige installer en een downgrade worden geweigerd. Vertrouwde Sigstore-verificatiesleutels worden met TUF gecontroleerd en lokaal gecachet.
+
 ## 0.7.19
 
 - Bijlage in Chat accepteert PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), TXT, Markdown, CSV, JSON, HTML en logbestanden tot 20 MB. Zonder vraag geeft Jesse een samenvatting. De oorspronkelijke bestandsnaam en een download blijven bij het gesprek staan; PDF's kun je in de chat bekijken. Slepen naar de chat werkt ook.
