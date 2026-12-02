@@ -1,5 +1,6 @@
 name: Herstartknop op Windows testen
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'jesse/__main__.py'

@@ -95,7 +95,7 @@ func verifyEntity(entity verify.SignedEntity, material root.TrustedMaterial, alg
 	cert := result.Signature.Certificate
 	if repoID != "" && (cert.SourceRepositoryIdentifier != repoID ||
 		cert.SourceRepositoryRef != "refs/heads/main" || cert.RunnerEnvironment != "github-hosted" ||
-		(cert.BuildTrigger != "push" && cert.BuildTrigger != "workflow_dispatch")) {
+		(cert.BuildTrigger != "push" && cert.BuildTrigger != "workflow_dispatch" && cert.BuildTrigger != "schedule")) {
 		return errors.New("certificate is not a main-branch release on a GitHub-hosted runner")
 	}
 	return nil

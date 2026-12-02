@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 permissions:
   contents: write
   id-token: write
@@ -23,20 +25,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Is deze versie nieuw?
+        id: version
+        run: python windows/release_check.py version --repo "$GITHUB_REPOSITORY"
       - uses: actions/setup-go@v5
+        if: steps.version.outputs.publish == 'true'
         with:
           go-version-file: windows/go.mod
           cache-dependency-path: windows/go.sum
       - name: Documentlezer installeren
+        if: steps.version.outputs.publish == 'true'
         run: python -m pip install --require-hashes -r requirements.txt
       - name: Alle tests
+        if: steps.version.outputs.publish == 'true'
         run: |
           python -m unittest discover -s tests -p 'test_*.py'
           cd windows
           go test ./internal/...
-      - name: Is deze versie nieuw?
-        id: version
-        run: python windows/release_check.py version --repo "$GITHUB_REPOSITORY"
       - name: Windows-installer bouwen
         if: steps.version.outputs.publish == 'true'
         run: |
