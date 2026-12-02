@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from .providers import NO_CONSOLE
@@ -54,13 +55,13 @@ class Trainer:
             data = self.folder / "voorbeelden.json"
             data.write_text(json.dumps(examples, ensure_ascii=False), encoding="utf-8")
             env = dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", WANDB_DISABLED="true",
-                       HF_HUB_DISABLE_IMPLICIT_TOKEN="1", UV_CACHE_DIR=str(self.folder / "uv-cache"))
+                       HF_HUB_DISABLE_IMPLICIT_TOKEN="1", HF_HOME=str(self.folder / "model-cache"),
+                       UV_CACHE_DIR=str(self.folder / "uv-cache"))
             script = Path(__file__).with_name("train_adapter.py")
             self.cancelled = False
             with (self.folder / "training.log").open("wb") as log:
-                self.process = subprocess.Popen([uv, "run", "--isolated", "--no-project", "--python", "3.12",
-                    "--torch-backend", "auto", "--with", "unsloth==2026.11.13", "--with", "gguf==0.19.0",
-                    "python", str(script), str(data), str(self.path)], cwd=self.folder, env=env,
+                self.process = subprocess.Popen([sys.executable, str(script), "--prepare", uv, str(data), str(self.path)],
+                    cwd=self.folder, env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=NO_CONSOLE)
 
     def close(self):

@@ -1,5 +1,6 @@
 """Train text responses for the exact Qwen3.5-4B backbone and export an MLP LoRA for llama.cpp."""
 import json
+import subprocess
 import re
 import sys
 import tempfile
@@ -44,7 +45,7 @@ def train(examples, target):
 
     model, processor = FastVisionModel.from_pretrained(
         "Qwen/Qwen3.5-4B", revision="851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
-        load_in_4bit=True, max_seq_length=1536, trust_remote_code=False)
+        use_exact_model_name=True, load_in_4bit=True, max_seq_length=1536, trust_remote_code=False)
     modules = [name for name, _ in model.named_modules()
                if re.search(r"\.layers\.\d+\.mlp\.down_proj$", name) and "visual" not in name]
     if not modules:
@@ -76,5 +77,20 @@ def train(examples, target):
     export_adapter(weights, target)
 
 
+def prepare_and_train(uv, examples, target):
+    env_dir = target.parent / "python-env"
+    python = env_dir / "Scripts" / "python.exe"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if not python.is_file():
+        subprocess.run([uv, "venv", "--python", "3.12", str(env_dir)], check=True, creationflags=flags)
+    requirements = Path(__file__).with_name("training-windows.txt")
+    subprocess.run([uv, "pip", "install", "--python", str(python), "--torch-backend", "auto",
+                    "--requirements", str(requirements)], check=True, creationflags=flags)
+    subprocess.run([str(python), __file__, str(examples), str(target)], check=True, creationflags=flags)
+
+
 if __name__ == "__main__":
-    train(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]))
+    if len(sys.argv) == 5 and sys.argv[1] == "--prepare":
+        prepare_and_train(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]))
+    else:
+        train(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]))

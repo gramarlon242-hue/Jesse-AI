@@ -23,15 +23,24 @@ def main():
         # Native modules cannot be deleted while loaded on Windows. The model
         # integration runs in a child that exits before the staging area is removed.
         resources = Resources(data)
-        for pack in ("playwright", "e5", "training"):
+        for pack in ("playwright", "e5", "training", "cuda"):
             resources.install(pack, threading.Event())
             assert resources.ready(pack), resources.jobs[pack][:2]
         subprocess.run([sys.executable, __file__, str(data)], check=True)
         driver = Path(resources.executable("playwright"))
         subprocess.run([str(driver), str(build.HERE / "test_search_chrome.cjs"), str(driver.parent / "package"),
                         str(chrome_path())], check=True, timeout=60)
+        cuda = Path(resources.executable("cuda"))
+        assert (cuda.parent / "ggml-cuda.dll").is_file()
+        assert list(cuda.parent.glob("cudart64*.dll"))
+        subprocess.run([str(cuda), "--version"], cwd=cuda.parent, timeout=30, check=True)
         uv = resources.executable("training")
-        assert "--torch-backend" in subprocess.check_output([uv, "run", "--help"], text=True)
+        subprocess.run([uv, "pip", "compile", "--python-version", "3.12",
+                        "--python-platform", "x86_64-pc-windows-msvc", "--torch-backend", "cu130",
+                        "--output-file", str(data / "training-resolved.txt"),
+                        str(build.HERE.parent / "jesse/training-windows.txt")],
+                       check=True, timeout=180, env={**os.environ, "UV_CACHE_DIR": str(data / "uv-cache")})
+        assert "triton-windows==" in (data / "training-resolved.txt").read_text(encoding="utf-8")
 
 
 def check_model(data):

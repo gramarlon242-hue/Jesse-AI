@@ -14,6 +14,7 @@ from jesse.chrome import search_with_playwright
 from jesse.desktop_setup import DesktopSetup, EXPERT
 from jesse.semantic import SemanticMemory
 from jesse.store import Store
+from jesse.train_adapter import prepare_and_train
 from jesse.training import Trainer, reviewed_examples
 
 
@@ -90,6 +91,25 @@ class LocalIntegrations(TestCase):
                 launch.return_value.poll.return_value = 1
                 self.assertTrue(trainer.status()["error"])
                 self.assertEqual(trainer.path.read_bytes(), b"previous")
+
+    def test_training_prepares_a_private_environment_and_only_trains_after_success(self):
+        import subprocess
+        with TemporaryDirectory() as temp:
+            target = Path(temp) / "adapter.gguf"
+            examples = Path(temp) / "reviewed.json"
+            with patch("jesse.train_adapter.subprocess.run") as run:
+                prepare_and_train("uv.exe", examples, target)
+                create, install, train = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(create[:2], ["uv.exe", "venv"])
+                self.assertEqual(install[:3], ["uv.exe", "pip", "install"])
+                self.assertTrue(Path(install[-1]).is_file())
+                self.assertEqual(train[0], install[4])
+                self.assertEqual(train[-2:], [str(examples), str(target)])
+                run.reset_mock()
+                run.side_effect = [None, subprocess.CalledProcessError(1, install)]
+                with self.assertRaises(subprocess.CalledProcessError):
+                    prepare_and_train("uv.exe", examples, target)
+                self.assertEqual(run.call_count, 2)
 
     @skipUnless(importlib.util.find_spec("sqlite_vec"), "sqlite-vec vereist voor deze integratietest")
     def test_memory_scope_excludes_other_chat_reuses_vectors_and_invalidates_edits(self):
