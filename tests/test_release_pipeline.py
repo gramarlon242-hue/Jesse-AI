@@ -80,6 +80,11 @@ class ReleasePipeline(TestCase):
         for content in (expected+b'x',expected[:-1],b'x'*len(expected)):
             with patch.object(publisher,'urlopen',return_value=io.BytesIO(content)),self.assertRaises(ValueError):
                 publisher.confirm_download(payload,attempts=1)
+        with patch.object(publisher,'urlopen',side_effect=[HTTPError('x',404,'Not found',{},None),io.BytesIO(expected)]) as fetch,patch.object(publisher.time,'sleep'):
+            publisher.confirm_download(payload,attempts=2)
+        first,second=(call.args[0] for call in fetch.call_args_list)
+        self.assertNotEqual(first,second)
+        self.assertEqual(first.split('?')[0],second.split('?')[0])
 
     def test_envelope_is_bound_to_exact_manifest_bytes_and_size_limited(self):
         manifest=b'{"version":"0.7.20"}'

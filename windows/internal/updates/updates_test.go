@@ -124,7 +124,7 @@ func TestPublishedUpdate(t *testing.T) {
 	if err := update.Verify(); err != nil {
 		t.Fatal(err)
 	}
-	update, err = New(version, dir).Check(ctx)
+	update, err = New(version, dir).CheckFresh(ctx)
 	if err != nil || update != nil {
 		t.Fatalf("Current version should not offer an update: %v, %v", update, err)
 	}

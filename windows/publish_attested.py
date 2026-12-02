@@ -81,7 +81,9 @@ def confirm_download(payload, *, attempts=10):
     address = f'{RAW}{payload["commit"]}/v{payload["version"]}/JesseAI-Setup-x64.exe'
     for attempt in range(attempts):
         try:
-            with urlopen(address, timeout=90) as response:
+            # Raw GitHub may briefly cache a 404 immediately after a new commit.
+            # A fresh delivery URL still has to match the attested size and hash.
+            with urlopen(address + '?verify=' + str(time.time_ns()), timeout=90) as response:
                 digest, count = hashlib.sha256(), 0
                 while chunk := response.read(1024 * 1024):
                     count += len(chunk)
