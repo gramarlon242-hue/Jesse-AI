@@ -1,7 +1,7 @@
 """Checks for the automatic Windows release (used by .github/workflows/windows-release.yml).
 
-version: print whether jesse/__init__.py holds a version newer than the published latest.json.
-key:     confirm that the signing key matches the public key built into every Jesse app.
+version: compare the source version with latest-v2.json (legacy fallback for bootstrap).
+key:     diagnose keys for the legacy channel, unused by the current publisher.
 """
 import argparse
 import base64
@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
-MANIFEST = "https://raw.githubusercontent.com/{repo}/windows-downloads/latest.json"
+MANIFEST = "https://raw.githubusercontent.com/{repo}/windows-downloads/latest-v2.json"
 
 
 def numbers(version):
@@ -32,8 +32,15 @@ def output(**values):
 
 def check_version(repo):
     version = runpy.run_path(str(HERE.parent / "jesse" / "__init__.py"))["__version__"]
-    with urlopen(MANIFEST.format(repo=repo), timeout=30) as response:
-        envelope = json.load(response)
+    from urllib.error import HTTPError
+    try:
+        with urlopen(MANIFEST.format(repo=repo), timeout=30) as response:
+            envelope = json.load(response)
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+        with urlopen(MANIFEST.format(repo=repo).replace('latest-v2.json', 'latest.json'), timeout=30) as response:
+            envelope = json.load(response)
     published = json.loads(base64.b64decode(envelope["manifest"]))["version"]
     newer = numbers(version) > numbers(published)
     output(version=version, published=published, publish=str(newer).lower())
@@ -43,8 +50,8 @@ def check_version(repo):
 
 
 def check_key(path):
-    source = (HERE / "internal" / "updates" / "updates.go").read_text(encoding="utf-8")
-    expected = re.search(r'DecodeString\("([A-Za-z0-9+/=]{44})"\)', source)[1]
+    # Compatibility diagnostic for old releases; not used by the v2 workflow.
+    expected = '3Jrq3YMadwp6DTJDcuRP5DsqgW7RqXZDtLLwmXKiNhQ='
     try:
         der = subprocess.run(["openssl", "pkey", "-in", str(path), "-pubout", "-outform", "DER"],
                              check=True, capture_output=True).stdout

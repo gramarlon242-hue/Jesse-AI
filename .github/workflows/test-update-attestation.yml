@@ -1,0 +1,63 @@
+name: Updatehandtekeningen testen
+on:
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-release.yml'
+      - '.github/workflows/test-update-attestation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/go.mod
+          cache-dependency-path: windows/go.sum
+      - name: Alle updater- en transporttests
+        working-directory: windows
+        run: go test ./internal/... -count=1
+      - name: Windows-build
+        if: runner.os == 'Windows'
+        working-directory: windows
+        run: go build -mod=readonly -o JesseAI-test.exe .
+  actual-signature:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/go.mod
+          cache-dependency-path: windows/go.sum
+      - name: Manifest voor de herkomsttest
+        shell: bash
+        run: printf '%s' '{"version":"0.0.1","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1,"sha256":"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}' > "$RUNNER_TEMP/jesse-test-manifest.json"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
+        with:
+          subject-path: ${{ runner.temp }}/jesse-test-manifest.json
+          create-storage-record: false
+      - name: Echte handtekening controleren en test-workflow weigeren als release
+        working-directory: windows
+        env:
+          JESSE_TEST_ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          JESSE_TEST_ATTESTATION_MANIFEST: ${{ runner.temp }}/jesse-test-manifest.json
+          JESSE_TEST_ATTESTATION_IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: go test ./internal/updates -run TestCIProducedAttestation -count=1 -v

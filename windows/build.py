@@ -121,10 +121,15 @@ def verified_download(path, url, checksum, cached=None):
 
 def bundle_notices(go, target):
     target.mkdir()
-    for module, label in MODULES.items():
-        output = subprocess.check_output([go, "mod", "download", "-json", module], cwd=HERE)
-        folder = Path(json.loads(output)["Dir"])
-        licence = next((folder / name for name in ("LICENSE", "LICENSE.txt", "LICENSE.md")
+    output = subprocess.check_output([go, 'list', '-deps', '-f', '{{if .Module}}{{.Module.Path}} {{.Module.Dir}}{{end}}', '.'],
+                                     cwd=HERE, text=True, env={**os.environ, 'GOOS':'windows', 'GOARCH':'amd64', 'CGO_ENABLED':'0'})
+    modules = dict(line.split(' ', 1) for line in output.splitlines() if line.strip())
+    for module, location in modules.items():
+        if module == 'jesse-ai/desktop':
+            continue
+        folder = Path(location)
+        label = MODULES.get(module, module.replace('/', '_'))
+        licence = next((folder / name for name in ("LICENSE", "LICENSE.txt", "LICENSE.md", 'COPYING', 'LICENSE-MIT', 'LICENSE-2.0')
                         if (folder / name).is_file()), None)
         if licence is None:
             raise RuntimeError(f"No bundled licence found for {module}.")

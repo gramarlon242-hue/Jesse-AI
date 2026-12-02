@@ -19,5 +19,6 @@ Meerdere AI-assistenten werken aan deze repository (onder andere ChatGPT/Codex e
 ## Publiceren
 
 - Publiceren gaat automatisch. Bij een push naar `main` met een hogere versie bouwt, ondertekent en publiceert de workflow `.github/workflows/windows-release.yml` de update. Publiceer dus niet daarnaast handmatig.
-- De ondertekeningssleutel staat als geheim `JESSE_UPDATE_KEY` in GitHub. Zet hem nooit in Git, in een bestand in de repository of in een chatbericht.
-- Moet je toch handmatig publiceren, gebruik dan `windows/publish_release.sh`. Dat script weigert een versie die al bestaat.
+- Vanaf 0.7.20 ondertekent GitHub Actions het manifest met een kortlevend Sigstore-certificaat. Er is geen `JESSE_UPDATE_KEY` meer nodig. De app accepteert uitsluitend de workflow `.github/workflows/windows-release.yml` op `refs/heads/main`, uit deze repository en op een GitHub-hosted runner. Handtekening, herkomst, transparantielog, manifestdigest en installerhash moeten worden gecontroleerd; omzeil deze controles nooit.
+- `windows/publish_release.sh prepare` bereidt een onveranderlijke installercommit en manifest voor. De workflow ondertekent dat manifest; `publish` verifieert het met dezelfde Go-code als de app en controleert de exacte download vóór uitrollen. Publiceer niet handmatig en sla geen persoonlijke toegangstokens of privésleutels op.
+- Het nieuwe kanaal is `windows-downloads/latest-v2.json`. Laat het oude `latest.json` intact: apps tot en met 0.7.19 vertrouwen de verloren oude sleutel en moeten de herstelinstaller één keer handmatig krijgen. Daarna werken volgende updates automatisch.
