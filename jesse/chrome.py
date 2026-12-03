@@ -1,12 +1,10 @@
 """Open Windows web links in Chrome, independently of the system default."""
 
-import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 
 def chrome_path():
@@ -70,35 +68,3 @@ if __name__ == "__main__":
         open_chrome(sys.argv[1])
     except ValueError as exc:
         sys.exit(str(exc))
-
-
-def search_with_playwright(resources, site, query):
-    """Return a verified Google results or YouTube watch URL from a fresh browser session."""
-    from .providers import NO_CONSOLE
-    query = query.strip()
-    if site not in ("google", "youtube") or not 1 <= len(query) <= 500:
-        raise ValueError("Kies Google of YouTube en geef een zoekterm.")
-    executable = resources.executable("playwright")
-    chrome = chrome_path()
-    if not chrome or not executable:
-        raise ValueError("Installeer Google Chrome en download Playwright bij Modellen.")
-    driver = Path(executable).parent
-    try:
-        proc = subprocess.run([executable, str(Path(__file__).with_name("search_chrome.cjs")), str(driver / "package")],
-                              input=json.dumps({"site": site, "query": query, "chrome": str(chrome)}),
-                              capture_output=True, text=True, timeout=22, check=True, creationflags=NO_CONSOLE)
-        address = json.loads(proc.stdout)
-        if not isinstance(address, str):
-            raise ValueError("Ongeldig browserresultaat.")
-        url = urlsplit(address)
-        params = parse_qs(url.query)
-        if url.scheme == "https" and url.netloc == "www.google.com" and site == "google" and url.path == "/search" and params.get("q") == [query]:
-            from urllib.parse import urlencode
-            return "https://www.google.com/search?" + urlencode({"q": query})
-        if url.scheme == "https" and url.netloc == "www.youtube.com" and site == "youtube" and url.path == "/watch":
-            video = params.get("v", [""])[0]
-            if re.fullmatch(r"[a-zA-Z0-9_-]{11}", video):
-                return "https://www.youtube.com/watch?v=" + video
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    raise ValueError("Chrome kon het zoekresultaat niet bevestigen. De pagina is mogelijk veranderd of vraagt toestemming.")

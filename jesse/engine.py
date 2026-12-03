@@ -16,7 +16,7 @@ from .calculator import calculate
 from .computer import automate, capability_question, prefer_installed, quoted_spans, tidy, PROGRAMS, FOLDERS, browser_destination, browser_reference, command_parts, core_target, google_search, mail_command, parse_command, perform, youtube_search
 from .knowledge import facts, subject
 from .phrases import say
-from .web_targets import CHANNELS
+from .chrome_search import known_handle
 from .youtube import find_video
 from .resolve import RESOLVER, resolve
 from .web_targets import SITE_NAMES, name_key, site_action
@@ -163,6 +163,15 @@ ACTION_WORDS = (r"open|openen|opent|start|starten|opstarten|opzoeken|brengen|nav
 
 REQUEST_START = r"(?:(?:kan|kun|wil|zou|mag) (?:je|jij)|ik wil|ik zou graag|ik heb zin in|ik wil graag|laat me|laat mij|breng me|"\
                 r"breng mij|open|start|ga|zet|speel|draai|toon|bezoek|zoek|kijk|play|watch|show|launch|go)\b"
+
+
+def asks_about_cursor(prompt):
+    text = tidy(prompt).casefold().rstrip(" .!?")
+    capability = r"(?:(?:maar )?(?:jij|je) (?:kan|kunt)|(?:kan|kun) (?:jij|je)|waarom (?:kan|kun) (?:jij|je)) "
+    qualifiers = r"(?:(?:toch|ook|zelf|wel|niet|gewoon|echt) )*"
+    pointer = r"(?:(?:jou|jouw|je|mijn|de) )?(?:cursor|muis(?:aanwijzer)?) " + qualifiers + r"(?:gebruiken|bewegen|bedienen)"
+    pc = r"(?:op (?:mijn|deze) (?:pc|computer) (?:gaan|werken)|(?:mijn|deze) (?:pc|computer) (?:besturen|bedienen|overnemen))"
+    return re.fullmatch(capability + qualifiers + rf"(?:{pointer}(?: en {pc})?|{pc})", text) is not None
 
 
 def indirect_desktop_request(prompt):
@@ -514,15 +523,28 @@ def understood_as(action):
 def play_video(action):
     """('youtube_play', query, 'top'|'newest') -> the concrete video to open, or the best fallback page."""
     _, query, mode = action
-    key = name_key(query)
-    handle = next((f"@{h}" for name, (h, aliases) in CHANNELS.items()
-                   if key in {name_key(name), *(name_key(alias) for alias in aliases)}), None)
+    handle = known_handle(query) or None
     found = find_video(query, newest=mode == "newest", channel=handle)
     if found:
         return found
     if handle:
         return "website", f"{query} op YouTube", f"https://www.youtube.com/{handle}" + ("/videos" if mode == "newest" else "")
     return youtube_search(query)
+
+
+def previous_video_choice(store, conversation, prompt):
+    match = re.fullmatch(r"(?:open|speel|bekijk) (?:de |het )?(eerste|tweede|derde|vierde|vijfde) "
+                         r"(?:youtube[- ]?)?(?:video|zoekresultaat)(?: (?:af|van de lijst))?[.!?]?", tidy(prompt), re.I)
+    if not match:
+        return None
+    index = ("eerste", "tweede", "derde", "vierde", "vijfde").index(match[1].casefold())
+    rows = store.query("SELECT e.value FROM events e JOIN tasks t ON e.task=t.id WHERE t.conversation=? "
+                       "AND t.state='done' AND e.kind='browser-context' ORDER BY e.id DESC LIMIT 1", conversation)
+    choices = json.loads(rows[0]["value"]).get("choices", []) if rows else []
+    if index < len(choices) and re.fullmatch(r"[a-zA-Z0-9_-]{11}", choices[index]["id"]):
+        item = choices[index]
+        return "video_choice", item["title"], item["id"]
+    return "ask", "Welke video bedoel je? Zoek eerst op YouTube in dit gesprek, of geef de titel.", None
 
 
 def recent_browser_destination(store, conversation):
@@ -548,6 +570,7 @@ class Engine:
         self.computer = computer
         self.pointer = pointer or DesktopPointer()
         self.semantic = None
+        self.chrome_search = None
         self.resources = resources
         self.pending = deque()
         self.active = {}
@@ -561,17 +584,6 @@ class Engine:
                           "paused": False, "stopped": False, "running": False, "scheduled": True, "kind": None})
         self.worker = threading.Thread(target=self.work, name="jesse-worker", daemon=True)
         self.worker.start()
-
-    def video_destination(self, action):
-        result = play_video(action)
-        if (action[2] == "top" and self.resources and self.resources.ready("playwright") and
-                (result[0] == "youtube_search" or (result[0] == "website" and "/watch?" not in result[2]))):
-            from .chrome import search_with_playwright
-            try:
-                return "website", action[1], search_with_playwright(self.resources, "youtube", action[1])
-            except ValueError:
-                pass
-        return result
 
     def enqueue(self, job):
         self.active[job["id"]] = job
@@ -726,8 +738,11 @@ class Engine:
             repeat = self.computer and plain and re.fullmatch(
                 r"(?:jij doet (?:het|dat)(?: voor mij)?|doe (?:het|dat)(?: dan| voor mij)?|doe dan)[?!.]?", prompt.strip(), re.I)
             computer_action = None
-            if self.computer and plain:
-                if YES.fullmatch(prompt.strip()) and (pending := pending_mail(self.store, conversation, task)):
+            cursor_question = plain and asks_about_cursor(prompt)
+            if self.computer and plain and not cursor_question:
+                if choice := previous_video_choice(self.store, conversation, prompt):
+                    computer_action = choice
+                elif YES.fullmatch(prompt.strip()) and (pending := pending_mail(self.store, conversation, task)):
                     computer_action = ("mail_send", pending["subject"], json.dumps(pending, ensure_ascii=False))
                 elif not reference and (reply := open_choice_reply(self.store, conversation, task, prompt)):
                     computer_action = reply
@@ -789,9 +804,6 @@ class Engine:
                     name = computer_action[1]
                     event("progress", {"text": f"‘{name}’ opzoeken…"})
                     computer_action = resolve(self.store, name, ask=lambda wanted: self.ask_destination(job, wanted))
-                if computer_action and computer_action[0] == "youtube_play":
-                    event("progress", {"text": f"Video van ‘{computer_action[1]}’ zoeken…"})
-                    computer_action = self.video_destination(computer_action)
             if computer_action and computer_action[0] == 'read_file':
                 attachment, document = self.read_local_document(job, computer_action[2], event)
                 computer_action, plain = None, False
@@ -803,6 +815,10 @@ class Engine:
                     event("step", {"text": "Ik begrijp: " + meaning, "stage": 1})
                 self.store.write("UPDATE tasks SET tool='computer' WHERE id=?", task)
                 result, artifact = self.desktop_plan(job, computer_action, event)
+            elif cursor_question:
+                result = ("Ja. In deze Windows-app kan ik je zichtbare cursor naar een knop bewegen, klikken en in een veld typen. "
+                          "Zeg bijvoorbeeld ‘zet een ander liedje op op Spotify’. Ik controleer dan welke speler openstaat."
+                          if self.computer else "Deze sessie draait zonder Windows-bediening. Open de geïnstalleerde Jesse AI-app op je pc om de cursor te gebruiken.")
             elif repeat:
                 result = "Welke website of welk programma wil je dat ik open?"
             elif reference:
@@ -934,13 +950,14 @@ class Engine:
                         history[-1]['content'] += f'\nHuidige lokale tijd: {datetime.now():%H:%M}.'
                     if self.computer:
                         instruction += (
-                            ' The app executes desktop actions separately with tools and reports their results. '
+                            ' You are the local Windows app. It can move the physical cursor, click visible controls, type, and prepare e-mails. '
+                            'Describe specific supported actions accurately. Base claims about execution on actual tool results. '
                             'Follow-ups refer to the latest app or task. Write requested text directly in chat.'
                         )
                     if self.semantic and not attachment and not scheduled and self.resources.ready("e5"):
                         try:
                             sources = self.semantic.search(prompt, conversation=conversation, chat=True)
-                            matches += [row["text"][:500] for row in sources if row["distance"] < 0.18]
+                            matches += [row["source"] + ": " + row["text"] for row in sources if row["score"] < 0.18]
                         except (OSError, ValueError, RuntimeError, sqlite3.Error):
                             logging.warning("Semantisch geheugen tijdelijk niet beschikbaar.", exc_info=True)
                     if matches:
@@ -1245,11 +1262,8 @@ class Engine:
                 if kind == "lookup":
                     event("progress", {"text": f"‘{label}’ opzoeken…"})
                     step = resolve(self.store, label, ask=lambda wanted: self.ask_destination(job, wanted))
-                if kind == "youtube_play":
-                    event("progress", {"text": f"Video van ‘{label}’ zoeken…"})
-                    step = self.video_destination(step)
                 result, created = self.desktop_step(job, step, event,
-                                                    artifact_id=uuid.uuid4().hex if kind == "capture" else None)
+                                                    artifact_id=uuid.uuid4().hex if kind == "capture" else None, require_video=True)
                 results.append(result)
                 if created:
                     self.store.write("INSERT INTO messages(conversation,role,text,artifact) VALUES(?,'assistant','',?)",
@@ -1263,11 +1277,48 @@ class Engine:
             raise RuntimeError(f"{completed} Stap {number} kon niet worden voltooid: {exc}") from exc
         return "\n\n".join(results), artifact
 
-    def desktop_step(self, job, computer_action, event, *, artifact_id=None):
+    def desktop_step(self, job, computer_action, event, *, artifact_id=None, require_video=False):
         task = job["id"]
         check = lambda: self.check(job)
         artifact = None
         kind, label, value = computer_action
+        if kind in ("web_search", "youtube_search", "youtube_play", "video_choice"):
+            if self.chrome_search:
+                mode = {"web_search": "google", "youtube_search": "youtube_search", "video_choice": "selected",
+                        "youtube_play": "youtube_newest" if value == "newest" else "youtube"}[kind]
+                progress = lambda message: event("progress", {"text": message})
+                with self.pointer.during("chrome"):
+                    try:
+                        play = kind == "youtube_play" or (kind == "video_choice" and
+                               bool(re.search(r"\b(?:speel|afspelen)\b", job.get("prompt", ""), re.I)))
+                        result = self.chrome_search.open(mode, value if kind == "video_choice" else label,
+                                                         play=play, check=check, progress=progress)
+                    except ValueError as exc:
+                        raise RuntimeError(str(exc)) from exc
+                context = {"label": result["label"], "url": result["url"]}
+                reply = result["message"]
+                choices = result.get("choices")
+                if choices:
+                    context["choices"] = choices
+                    reply += "\n\n" + "\n".join(f"{n}. {item['title']}" for n, item in enumerate(choices, 1))
+                if kind == "video_choice":
+                    context["label"] = label
+                    reply = f"‘{label}’ speelt af op YouTube." if result.get("playing") else f"‘{label}’ staat open op YouTube."
+                if play and result["kind"] == "video" and not result.get("playing"):
+                    reply += " De speler heeft het afspelen nog niet bevestigd."
+                event("browser-context", context)
+                event("step", {"text": result["message"], "stage": 5})
+                if require_video and result["kind"] in ("no_channel", "no_video"):
+                    raise RuntimeError(reply)
+                return reply, None
+            if kind == "video_choice":
+                computer_action = ("website", label, "https://www.youtube.com/watch?v=" + value)
+                kind, label, value = computer_action
+            if kind == "youtube_play":
+                check()
+                event("progress", {"text": f"Video van ‘{label}’ zoeken…"})
+                computer_action = play_video(computer_action)
+                kind, label, value = computer_action
         if kind == "compose":
             fields = parse_qs(urlsplit(value).query)
             if "body" not in fields and re.search(r"\b(?:over|waarin|dat|om te|zeg|vertel)\b", label, re.I):
@@ -1311,7 +1362,8 @@ class Engine:
             kind, label, value = computer_action
         action = ("Bestemming verduidelijken" if kind in ("choose_site", "unknown_target", "missing_app", "dismiss", "ask") else
                   "Screenshot maken" if kind == "capture" else
-                  "Computeracties uitleggen" if kind == "help" else f"{label} openen")
+                  "Computeracties uitleggen" if kind == "help" else
+                  f"Spotify bedienen · {label}" if kind == "spotify" else f"{label} openen")
         event("step", {"text": action, "stage": 4})
         check()
         with self.pointer.during(pointer_mode(kind)):
@@ -1355,7 +1407,7 @@ class Engine:
             return True
         if job["mode"] in ("fast", "auto") or not self.models.managed:
             return False
-        return self.models.managed.status().get("device") == "Vulkan"
+        return self.models.managed.status().get("device") in ("Vulkan", "CUDA")
 
     def planner(self, job):
         """Models for small background decisions; only Jesse's own running model, so it stays fast."""

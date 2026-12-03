@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.7.22
+
+- ‘Zet een ander liedje op op Spotify’ bedient de speler met de zichtbare Windows-cursor. Jesse zoekt de afspeelknoppen in Spotify of in de Spotify-webspeler in Chrome en controleert wat er na de klik verandert. Vragen over zijn cursor krijgen een antwoord dat past bij de geopende versie van Jesse.
+
+- Zoekacties vanuit chat en Browser gebruiken met Playwright één zichtbaar Chrome-venster met aparte tabbladen. Het pakket wordt bij het eerste gebruik automatisch opgehaald. Jesse toont de stappen, herkent kanaalnamen en maakt onderscheid tussen zoekresultaten, een video en de nieuwste upload. Bij afspelen controleert Jesse of de afspeeltijd werkelijk vooruitgaat. Bij een onduidelijke match blijven de resultaten open. In chat kun je een van maximaal vijf gevonden videotitels kiezen met bijvoorbeeld ‘speel de tweede video af’.
+- Inhoudelijk zoeken combineert E5 met exacte zoektermen. Ook passages verderop in gelezen documenten komen in aanmerking en dubbele teksten worden eenmaal getoond.
+- Bij automatische modelkeuze kan een kleiner, al gedownload model direct starten. De grotere download begint zodra de chat klaarstaat. De modelkeuze toont welke downloads al op schijf staan. Gebalanceerde chat kan bij moeilijke vragen ook op CUDA extra nadenken.
+- Nagekeken trainingsvoorbeelden blijven bewaard na herstart. Een nieuw antwoord op dezelfde voorbeeldvraag vervangt het oude. Tijdens training zie je de fase, het voorbeeldnummer en de gebruikte engine.
+
 ## 0.7.21
 
 - Kies onder Modellen een lokale Qwen-variant tot en met Qwen3.8-27B. De keuze wordt bij herstart geladen. NVIDIA CUDA is als download beschikbaar naast Vulkan en CPU.

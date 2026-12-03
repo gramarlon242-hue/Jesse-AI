@@ -16,10 +16,13 @@ on:
       - 'jesse/desktop_agent.py'
       - 'jesse/engine.py'
       - 'jesse/uia.ps1'
+      - 'jesse/spotify.py'
+      - 'jesse/spotify_controls.ps1'
       - 'jesse/installed.py'
       - 'jesse/mail_task.py'
       - 'jesse/research.py'
       - 'jesse/chrome.py'
+      - 'jesse/chrome_search.py'
       - 'jesse/resources.py'
       - 'jesse/semantic.py'
       - 'jesse/e5-windows.json'
@@ -46,10 +49,13 @@ on:
       - 'jesse/desktop_agent.py'
       - 'jesse/engine.py'
       - 'jesse/uia.ps1'
+      - 'jesse/spotify.py'
+      - 'jesse/spotify_controls.ps1'
       - 'jesse/installed.py'
       - 'jesse/mail_task.py'
       - 'jesse/research.py'
       - 'jesse/chrome.py'
+      - 'jesse/chrome_search.py'
       - 'jesse/resources.py'
       - 'jesse/semantic.py'
       - 'jesse/e5-windows.json'
@@ -81,6 +87,8 @@ jobs:
       - run: python windows/test_desktop_automation.py
       - run: python windows/test_chrome_and_apps.py
       - run: python windows/test_local_integrations.py
+        env:
+          JESSE_TEST_PUBLIC_CHROME: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
   verify-updates:
     strategy:
       matrix:

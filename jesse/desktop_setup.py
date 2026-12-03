@@ -64,6 +64,17 @@ EXPERT = Model("Qwen3.8-27B", "Qwen3.8-27B-UD-Q4_K_M.gguf", "4af51b3542f775b0a8e
 CHAT_MODELS = {model.name: model for model in (COMPACT, ASSISTANT, DETAILED, SMART, EXPERT)}
 
 
+def model_choices(data):
+    folder = data / "models"
+    options = []
+    for model in CHAT_MODELS.values():
+        cached = file_size(folder / model.filename) == model.size
+        if not cached and model is COMPACT:
+            cached = file_size(folder / "vision" / model.filename) == model.size
+        options.append({"name": model.name, "size": model.size, "downloaded": cached})
+    return options
+
+
 def preferred_chat_model(ram, data, threads=0):
     folder = data / "models"
     free = shutil.disk_usage(data).free
@@ -168,18 +179,26 @@ class DesktopSetup:
                 return
             model = self.preferred
             target = self.directory / model.filename
-            current = self.directory / DETAILED.filename
-            if not self.explicit_choice and model is SMART and not verified_file(target, SMART) and verified_file(current, DETAILED):
-                # Keep chatting with the 4B model now; the smarter model downloads quietly for the next start.
-                self.upgrade = threading.Thread(target=self.fetch_quietly, args=(SMART, target), daemon=True)
-                self.upgrade.start()
-                with self.lock:
-                    self.model = model = DETAILED
-                target = current
+            pending_upgrade = None
+            verified = model is not COMPACT and verified_file(target, model)
+            if not self.explicit_choice and not verified:
+                for cached in (DETAILED, ASSISTANT, COMPACT):
+                    if cached.size >= model.size:
+                        continue
+                    paths = [self.directory / cached.filename]
+                    if cached is COMPACT:
+                        paths.append(self.directory / "vision" / cached.filename)
+                    available = next((path for path in paths if verified_file(path, cached)), None)
+                    if available:
+                        pending_upgrade = (model, target)
+                        with self.lock:
+                            self.model = model = cached
+                        target, verified = available, True
+                        break
             try:
-                if model is COMPACT:
+                if not verified and model is COMPACT:
                     target = self.compact_model_path(self.directory)
-                elif not verified_file(target, model):
+                elif not verified:
                     target.unlink(missing_ok=True)
                     if not self.has_space(model):
                         raise RuntimeError(f"Er is onvoldoende vrije ruimte voor {model.name}.")
@@ -207,10 +226,14 @@ class DesktopSetup:
                     continue
                 try:
                     if self.launch(target, runtime, backend):
-                        return
+                        break
                 except (OSError, RuntimeError):
                     logging.warning("%s kon het model niet starten.", backend, exc_info=True)
-            self.launch(target, self.runtime, "CPU")
+            else:
+                self.launch(target, self.runtime, "CPU")
+            if pending_upgrade and not self.stopped.is_set() and not (self.upgrade and self.upgrade.is_alive()):
+                self.upgrade = threading.Thread(target=self.fetch_quietly, args=pending_upgrade, daemon=True)
+                self.upgrade.start()
         except RuntimeError as exc:
             self.set_status("failed", str(exc))
         except OSError:

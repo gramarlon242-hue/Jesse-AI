@@ -103,8 +103,7 @@ def find_video(query, newest=False, channel=None, fetch=page):
                                                + "&sp=" + VIDEOS_ONLY))
                 wanted = re.sub(r"\W", "", query.casefold())
                 handles = [found[2].lstrip("/") for found in results if found[2]]
-                handle = next((h for h in handles if wanted and wanted in re.sub(r"\W", "", h.casefold())),
-                              handles[0] if handles else None)
+                handle = next((h for h in handles if wanted and wanted == re.sub(r"\W", "", h.casefold())), None)
             if handle:
                 videos = channel_videos(fetch(f"https://www.youtube.com/{handle}/videos"))
                 if videos:

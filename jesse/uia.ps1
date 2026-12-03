@@ -157,6 +157,11 @@ try {
         } catch {}
         $element = $controlView.GetNextSibling($element)
     }
+    if ($inputData.action -eq 'spotify') {
+        . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $env:JESSE_UIA_DIR 'spotify_controls.ps1'))))
+        Write-Result (Invoke-SpotifyTransport $windows $inputData.transport)
+        exit
+    }
     if ($inputData.action -eq 'windows') {
         Write-Result @{ windows = @($windows); folders = @{
             desktop = [Environment]::GetFolderPath('DesktopDirectory'); documents = [Environment]::GetFolderPath('MyDocuments') } }

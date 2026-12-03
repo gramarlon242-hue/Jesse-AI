@@ -75,7 +75,7 @@ TASK_VERBS = (r"lees|leest|voorlezen|lezen|bekijk|check|controleer|kijk (?:wat|o
               r"beantwoord|antwoord op|reageer op|archiveer|markeer|zoek in|open de (?:eerste|laatste|nieuwste|"
               r"bovenste|tweede)|download|log in|meld (?:je |me )?aan|kopieer|plak|sorteer|filter")
 # Requests the fast, deterministic handling already completes (search pages, a Gmail draft, a video).
-HANDLED = ("youtube_search", "youtube_play", "web_search", "compose", "roblox_game", "roblox_search")
+HANDLED = ("spotify", "youtube_search", "youtube_play", "web_search", "compose", "roblox_game", "roblox_search")
 MAIL_READING = re.compile(r"^(?:lees|check|controleer|bekijk|open|toon|wat (?:is|staat er in|zegt))\s+(?:me\s+)?(?:mijn|de|het|m'n)?\s*"
                           r"(?:(?:laatste|nieuwste|eerste|ongelezen|nieuwe|recentste)\s+)?(?:e-?mails?|mails?|berichten|bericht|inbox)"
                           r"\b.*\b(?:gmail|outlook|hotmail)\b", re.I)

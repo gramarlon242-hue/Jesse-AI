@@ -149,9 +149,9 @@
       </form>
       <form class="panel stack" id="playwright-form" data-desktop hidden>
         <label for="search-site">Zoeken met Playwright in Chrome</label>
-        <select id="search-site"><option value="google">Google</option><option value="youtube">YouTube-video</option></select>
+        <select id="search-site"><option value="google">Zoeken op Google</option><option value="youtube_search">Zoekresultaten op YouTube</option><option value="youtube">Een YouTube-video openen</option><option value="youtube_newest">Nieuwste upload van een kanaal</option></select>
         <input id="chrome-query" aria-label="Zoekterm" maxlength="500" required>
-        <button type="submit">Zoeken en openen</button>
+        <button type="submit">Openen in Chrome</button><p id="chrome-result" role="status"></p>
       </form>
       <div class="list" id="browser-page" aria-live="polite"></div>
     </section>
