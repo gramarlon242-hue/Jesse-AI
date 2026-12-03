@@ -161,6 +161,10 @@ class Resources:
                 for name, (label, _, _) in PACKS.items() if name not in ("vulkan", "cuda", "playwright", "training") or os.name == "nt"
             ]
 
+    def job_status(self, name):
+        with self.lock:
+            return self.jobs.get(name, ("available", "", None))[:2]
+
     def start(self, name):
         if name not in PACKS:
             raise ValueError("Onbekend mediapakket.")

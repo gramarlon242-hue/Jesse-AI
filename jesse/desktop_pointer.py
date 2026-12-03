@@ -80,6 +80,6 @@ def pointer_mode(kind):
         return "chrome"
     if kind in ("program", "shortcut", "folder", "open_path", "roblox_game", "launch", "launcher"):
         return "launch"
-    if kind == "control":
+    if kind in ("control", "spotify"):
         return "follow"
     return None

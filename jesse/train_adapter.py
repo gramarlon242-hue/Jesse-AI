@@ -77,7 +77,8 @@ def train(examples, target, backend):
 
     tokenizer = getattr(processor, "tokenizer", processor)
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=0.0001)
-    for row in examples:
+    for index, row in enumerate(examples, 1):
+        print(f"JESSE_PROGRESS Voorbeeld {index} van {len(examples)} trainen op {backend.upper()}.", flush=True)
         prompt = tokenizer.apply_chat_template([{"role": "user", "content": row["vraag"]}],
                     tokenize=False, add_generation_prompt=True, enable_thinking=False)
         inputs = tokenizer.encode(prompt, add_special_tokens=False)
@@ -96,6 +97,7 @@ def train(examples, target, backend):
     from peft import get_peft_model_state_dict
     weights = {name: tensor.detach().cpu().half().contiguous().numpy()
                for name, tensor in get_peft_model_state_dict(model).items()}
+    print("JESSE_PROGRESS Getrainde antwoorden opslaan.", flush=True)
     export_adapter(weights, target)
 
 
@@ -105,6 +107,7 @@ def prepare_and_train(uv, examples, target):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if not python.is_file():
         subprocess.run([uv, "venv", "--python", "3.12", str(env_dir)], check=True, creationflags=flags)
+    print("JESSE_PROGRESS Trainingssoftware voorbereiden.", flush=True)
     pip = [uv, "pip", "install", "--python", str(python), "--torch-backend", "auto"]
     subprocess.run([*pip, "torch==2.14.1"], check=True, creationflags=flags)
     probe = subprocess.check_output([str(python), "-c",
@@ -114,6 +117,7 @@ def prepare_and_train(uv, examples, target):
         raise ValueError("De trainingsengine kon niet worden bepaald.")
     requirements = Path(__file__).with_name("training-windows.txt" if probe == "cuda" else "training-cpu.txt")
     subprocess.run([*pip, "--requirements", str(requirements)], check=True, creationflags=flags)
+    print(f"JESSE_PROGRESS Het 4B-basismodel laden voor {probe.upper()}.", flush=True)
     subprocess.run([str(python), __file__, probe, str(examples), str(target)], check=True, creationflags=flags)
 
 

@@ -11,6 +11,7 @@ from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from . import spotify
 from .apps import ALIASES, APPS
 from .chrome import open_chrome
 from .phrases import say
@@ -308,6 +309,8 @@ def single_command(prompt):
     text = tidy(prompt)
     if capability_question(text) or re.match(r"^(?:hoe|waarom|wat als|leg uit|how to)\b", text, re.I):
         return None
+    if media_action := spotify.request(text):
+        return media_action
     reading = (re.fullmatch(r'lees\s+(?:(?:het|de|mijn)\s+)?(?:(?:bestand|document|pdf)\s+)?(.+?)[?!]?', text, re.I)
                or re.fullmatch(r'vat\s+(?:(?:het|de|mijn)\s+)?(?:(?:bestand|document|pdf)\s+)?(.+?)\s+samen[.!?]?', text, re.I))
     if reading and not re.search(r'\b(?:niet|geen)\b', text, re.I):
@@ -345,6 +348,16 @@ def single_command(prompt):
     search = re.fullmatch(r"zoek (.+?) (?:op|in|via) google(?: chrome)?[.?!]?", text, re.I)
     if search:
         return google_search(search[1])
+    if not re.search(r"\b(?:niet|geen)\b", text, re.I):
+        results = re.fullmatch(r"(?:toon|open|laat) (?:me |mij )?(?:de )?zoekresultaten (?:voor|van) "
+                               r"(.+?) (?:op|via) (youtube|yt|google)(?: zien)?[.!?]?", text, re.I)
+        if results:
+            term, site = results.groups()
+            return google_search(term) if site.casefold() == "google" else youtube_search(term)
+        upload = re.fullmatch(r"(?:toon|open|speel|bekijk) (?:de |het )?(?:nieuwste|laatste|recentste) "
+                              r"upload van (.+?) (?:op|via) (?:youtube|yt)(?: af)?[.!?]?", text, re.I)
+        if upload:
+            return youtube_play(upload[1], newest=True)
     if not re.search(r"\b(?:niet|geen)\b", text, re.I) and (play := play_request(text)):
         return play
     youtube = (re.fullmatch(r"(?:zoek|speel|zet|kijk|bekijk|play|watch|search)\s+(?:naar\s+)?(.+?)\s+(?:op|via|in|on)\s+"
@@ -701,6 +714,11 @@ def launch_installed(value):
 
 def perform(action, target, *, check=lambda: None):
     kind, label, value = action
+    if kind == "spotify":
+        try:
+            return spotify.control(value, automate, check), None
+        except (ValueError, OSError) as exc:
+            raise RuntimeError(str(exc)) from exc
     if kind == "compose":
         check()
         open_chrome(value)
@@ -912,9 +930,11 @@ def automate(action):
     from .providers import NO_CONSOLE
 
     action_type = action.get("action")
-    if action_type not in ("windows", "inspect", "click", "write", "type", "scroll", "keys", "focus", "read"):
+    if action_type not in ("windows", "inspect", "click", "write", "type", "scroll", "keys", "focus", "read", "spotify"):
         raise ValueError("Onbekende Windows-actie.")
-    if action_type != "windows" and (type(action.get("window")) is not int or action["window"] <= 0):
+    if action_type == "spotify" and action.get("transport") not in spotify.LABELS:
+        raise ValueError("Onbekende Spotify-bediening.")
+    if action_type not in ("windows", "spotify") and (type(action.get("window")) is not int or action["window"] <= 0):
         raise ValueError("Selecteer eerst een Windows-venster.")
     if any(type(action.get(option, False)) is not bool for option in ("cursor", "highlight", "allow_sensitive")):
         raise ValueError("Ongeldige instelling voor de aanwijzer of het veld.")
@@ -946,12 +966,13 @@ def automate(action):
             raise ValueError("Zet de wijzigingstoetsen vooraan en de hoofdtoets achteraan.")
     root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    script = Path(__file__).with_name("uia.ps1").read_text(encoding="utf-8")
+    script = "& ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path $env:JESSE_UIA_DIR 'uia.ps1'))))"
     if not AUTOMATION_LOCK.acquire(blocking=False):
         raise ValueError("Jesse is nog bezig met een Windows-actie.")
     try:
         response = subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-                                  env={**os.environ, "JESSE_UIA_REQUEST": json.dumps(action, ensure_ascii=True)},
+                                  env={**os.environ, "JESSE_UIA_DIR": str(Path(__file__).resolve().parent),
+                                       "JESSE_UIA_REQUEST": json.dumps(action, ensure_ascii=True)},
                                   timeout=18, check=True, capture_output=True, creationflags=NO_CONSOLE)
         result = json.loads(response.stdout.decode("utf-8-sig"))
     except (OSError, subprocess.SubprocessError, ValueError) as exc:

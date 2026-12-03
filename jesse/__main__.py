@@ -24,11 +24,12 @@ from urllib.parse import parse_qs, urlsplit
 from .browser import read_page, website
 from .app_installs import AppInstallations
 from .apps import app_catalog, open_app, save_address
-from .chrome import open_chrome, search_with_playwright
+from .chrome import open_chrome
+from .chrome_search import ChromeSearch, MODES
 from .computer import automate
 from . import __version__
 from .desktop_pointer import DesktopPointer
-from .desktop_setup import CHAT_MODELS, DETAILED, DesktopSetup, automatic_vulkan
+from .desktop_setup import CHAT_MODELS, DETAILED, DesktopSetup, automatic_vulkan, model_choices
 from .documents import FORMATS
 from .engine import Engine, attachment_image, attachment_file
 from .document_input import MIMES as DOCUMENT_MIMES, MAX_BYTES, upload_info
@@ -100,6 +101,9 @@ class App(ThreadingHTTPServer):
         self.pointer = DesktopPointer(self.launcher, not self.setting("hide_desktop_pointer"))
         self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.pointer)
         self.engine.semantic = self.semantic
+        self.chrome_search = ChromeSearch(self.resources)
+        if self.desktop:
+            self.engine.chrome_search = self.chrome_search
         self.workspace = Workspace(self.store, self.engine, data)
         if self.desktop:
             from .installed import warmup
@@ -117,6 +121,8 @@ class App(ThreadingHTTPServer):
 
     def server_close(self):
         try:
+            if getattr(self, "chrome_search", None):
+                self.chrome_search.close()
             if getattr(self, "pointer", None):
                 self.pointer.close()
             if getattr(self, "workspace", None):
@@ -232,9 +238,11 @@ class Handler(BaseHTTPRequestHandler):
                     "checkpoints": [] if self.server.desktop else checkpoints(),
                     "vulkan": self.server.setting("vulkan"), "cuda": self.server.setting("cuda"),
                     "chat_choice": self.server.saved_model(),
-                    "choices": [{"name": m.name, "size": m.size} for m in CHAT_MODELS.values()],
+                    "choices": model_choices(self.server.data),
                     "training": self.server.trainer.status(),
                     "desktop_setup": self.server.setup.status() if self.server.setup else None}
+        elif path == "/api/training-examples" and self.server.desktop:
+            data = self.server.trainer.examples()
         elif path == "/api/resources":
             data = self.server.resources.status()
         elif path == "/api/workspace":
@@ -376,9 +384,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, automate(body))
             return
         elif path == "/api/search-chrome" and self.server.desktop:
-            address = search_with_playwright(self.server.resources, body.get("site"), clean(body.get("query"), 500))
+            if body.get("site") not in MODES:
+                raise ValueError("Kies een zoekactie uit de lijst.")
             with self.server.pointer.during("chrome"):
-                open_chrome(address)
+                result = self.server.chrome_search.open(body.get("site"), clean(body.get("query"), 500))
+            self.send(200, result)
+            return
         elif path == "/api/chat-model" and self.server.setup:
             name = body.get("name")
             if name == "trained" and not self.server.trainer.path.is_file():
@@ -386,6 +397,9 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(name, str) or name not in ("trained", "auto") and name not in CHAT_MODELS:
                 raise ValueError("Onbekend chatmodel.")
             self.server.store.write("INSERT OR REPLACE INTO settings VALUES('chat_model',?)", name)
+        elif path == "/api/training-examples" and self.server.desktop:
+            self.send(200, self.server.trainer.edit_example(body.get("operation"), body.get("example")))
+            return
         elif path == "/api/train" and self.server.desktop:
             self.server.trainer.start(body.get("examples"))
         elif path == "/api/train-stop" and self.server.desktop:

@@ -12,7 +12,12 @@ const windowsWorkspace = (() => {
     if (name === "projects") projects();
     if (name === "apps") void apps().catch(showError);
     else clearTimeout(appTimer);
-    if (name === "models") void resources().catch(showError);
+    if (name === "models") {
+      void resources().catch(showError);
+      if (state.session?.desktop) void api("/api/training-examples").then(rows => {
+        trainingExamples = rows; renderExamples();
+      }).catch(showError);
+    }
     else clearTimeout(resourceTimer);
     if (name === "automations") void automations().catch(showError);
     if (name === "vault") void vault().catch(showError);
@@ -370,20 +375,29 @@ const windowsWorkspace = (() => {
     } catch (error) { showError(error); await refreshModels(); }
   };
   form("#example-form", async (node) => {
-    if (trainingExamples.length >= 128) throw new Error("Maximaal 128 voorbeelden per training.");
-    trainingExamples.push({vraag: $("#train-question").value.trim(), antwoord: $("#train-answer").value.trim()});
+    const example = {vraag: $("#train-question").value.trim(), antwoord: $("#train-answer").value.trim()};
+    trainingExamples = await api("/api/training-examples", "POST", {operation:"save", example});
     node.reset();
     renderExamples();
   });
   $("#train-start").onclick = () => {
     $("#train-start").disabled = true;
-    void api("/api/train", "POST", {examples: trainingExamples}).then(refreshModels).catch(error => {
+    void api("/api/train", "POST", {}).then(refreshModels).catch(error => {
       showError(error); renderExamples();
     });
   };
   $("#train-stop").onclick = () => void api("/api/train-stop", "POST", {}).then(refreshModels).catch(showError);
-  form("#playwright-form", async () => {
-    await api("/api/search-chrome", "POST", {site: $("#search-site").value, query: $("#chrome-query").value});
+  form("#playwright-form", async (node) => {
+    const button = node.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    const status = $("#chrome-result");
+    status.textContent = "Chrome voorbereiden… Bij het eerste gebruik downloadt Jesse Playwright (43 MB).";
+    try {
+      const result = await api("/api/search-chrome", "POST", {site: $("#search-site").value, query: $("#chrome-query").value});
+      status.textContent = result.message;
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
   });
   form("#semantic-form", async () => {
     const list = $("#semantic-results");

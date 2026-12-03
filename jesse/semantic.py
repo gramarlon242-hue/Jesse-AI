@@ -2,6 +2,9 @@
 import hashlib
 import json
 import threading
+import re
+import math
+from collections import Counter, OrderedDict
 import os
 import sqlite3
 import sys
@@ -10,20 +13,45 @@ from contextlib import contextmanager
 from .resources import E5, E5_LIB, TOKENIZER
 
 
+def chunks(text):
+    # Overlap preserves a sentence or identifier that straddles a boundary.
+    for offset in range(0, len(text), 1050):
+        excerpt = text[offset:offset + 1200].strip()
+        if excerpt:
+            yield excerpt
+        if offset + 1200 >= len(text):
+            break
+
+
 def passages(store, conversation=None, chat=False):
-    for row in store.query("SELECT id,text FROM notes ORDER BY updated DESC LIMIT ?", 16 if chat else 150):
-        yield "note", row["id"], "Notitie", row["text"][:1500]
+    for row in store.query("SELECT id,text FROM notes ORDER BY updated DESC LIMIT ?", 80 if chat else 500):
+        for excerpt in chunks(row["text"]):
+            yield "note", row["id"], "Notitie", excerpt
     where = "WHERE m.conversation=?" if conversation else ""
     rows = store.query(f"""SELECT m.id,m.text,c.title,d.name,d.content FROM messages m
                          JOIN conversations c ON c.id=m.conversation
                          LEFT JOIN document_inputs d ON d.artifact=m.artifact {where}
                          ORDER BY m.id DESC LIMIT ? OFFSET ?""",
-                       *((conversation,) if conversation else ()), 16 if chat else 100, 1 if chat else 0)
+                       *((conversation,) if conversation else ()), 32 if chat else 100, 1 if chat else 0)
     for row in rows:
-        yield "message", row["id"], row["title"], row["text"][:1200]
+        for excerpt in chunks(row["text"]):
+            yield "message", row["id"], row["title"], excerpt
         if row["content"]:
-            for section in json.loads(row["content"]).get("sections", [])[:8]:
-                yield "message", row["id"], row["name"] + " · " + section["label"], section["text"][:1500]
+            for section in json.loads(row["content"]).get("sections", []):
+                for excerpt in chunks(section["text"]):
+                    yield "message", row["id"], row["name"] + " · " + section["label"], excerpt
+
+
+def ranked_passages(rows, query):
+    # Rare words help names, invoice numbers and filenames survive the embedding budget.
+    token = r"[\w]+(?:[-.][\w]+)*"
+    words = set(re.findall(token, query.casefold())) - set("de het een en van voor op in is wat hoe mijn ik je met".split())
+    hits = [words.intersection(re.findall(token, (source + " " + text).casefold())) for _, _, source, text in rows]
+    counts = Counter(word for hit in hits for word in hit)
+    weights = {word: math.log1p(len(rows) / (1 + counts[word])) for word in words}
+    total = sum(weights.values()) or 1
+    ranked = [(sum(weights[w] for w in hit) / total, row) for row, hit in zip(rows, hits)]
+    return sorted(ranked, key=lambda item: -item[0])
 
 
 class SemanticMemory:
@@ -33,10 +61,12 @@ class SemanticMemory:
         self.lock = threading.Lock()
         self.session = None
         self.tokenizer = None
+        self.queries = OrderedDict()
 
     def close(self):
         with self.lock:
             self.session = self.tokenizer = None
+            self.queries.clear()
 
     def embed(self, text):
         import sqlite_vec
@@ -91,12 +121,15 @@ class SemanticMemory:
                 sqlite_vec.load(db)
             finally:
                 db.enable_load_extension(False)
-            db.execute("CREATE TEMP TABLE candidates(text,source,vector BLOB)")
+            db.execute("CREATE TEMP TABLE candidates(text PRIMARY KEY,source,vector BLOB, lexical REAL, preference REAL)")
             rows = list(passages(self.store, conversation, chat))
             if not rows:
                 return []
-            budget = 3 if chat else len(rows)
-            for kind, owner, source, text in rows:
+            budget = 3 if chat else 48
+            seen = set()
+            for lexical, (kind, owner, source, text) in ranked_passages(rows, query):
+                if text in seen:
+                    continue
                 digest = hashlib.sha256((E5.digest + text).encode()).hexdigest()
                 # Both owner columns reference live source rows with cascading deletion.
                 cached = db.execute(f"SELECT vector FROM semantic_vectors WHERE {kind}=? AND digest=?",
@@ -115,10 +148,19 @@ class SemanticMemory:
                         # The source was removed while this passage was being embedded.
                         continue
 
-                db.execute("INSERT INTO candidates VALUES(?,?,?)", (text, source, vector))
+                seen.add(text)
+                # When meaning is close, prefer an explicitly saved note over conversational filler.
+                db.execute("INSERT OR IGNORE INTO candidates VALUES(?,?,?,?,?)",
+                           (text, source, vector, lexical, 0.015 if kind == "note" else 0))
             if not db.execute("SELECT 1 FROM candidates LIMIT 1").fetchone():
                 return []
-            needle = self.embed("query: " + query[:500])
+            key = query[:500]
+            if key not in self.queries:
+                self.queries[key] = self.embed("query: " + key)
+                if len(self.queries) > 16:
+                    self.queries.popitem(last=False)
+            self.queries.move_to_end(key)
+            needle = self.queries[key]
             return [dict(row) for row in db.execute(
-                "SELECT text,source,vec_distance_cosine(vector,?) AS distance FROM candidates "
-                "ORDER BY distance LIMIT ?", (needle, 3 if chat else 8))]
+                "SELECT text,source,distance,distance - 0.12 * lexical - preference AS score FROM "
+                "(SELECT *, vec_distance_cosine(vector,?) AS distance FROM candidates) ORDER BY score, distance LIMIT ?", (needle, 3 if chat else 8))]

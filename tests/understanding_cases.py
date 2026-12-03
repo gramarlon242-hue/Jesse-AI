@@ -628,3 +628,32 @@ DOCUMENTS = [
     ('bedankt', 'chat'),
 ]
 CASES += DOCUMENTS
+
+
+CASES += [
+    ("laat de zoekresultaten voor elektrische fietsen op youtube zien", ("youtube", "elektrische fietsen")),
+    ("toon de zoekresultaten voor fiets en trein op Google", ("google", "fiets en trein")),
+    ("bekijk de recentste upload van Campus Makers op YouTube", ("play", "Campus Makers", "newest")),
+    ("speel de laatste upload van MrBeast op yt af", ("play", "MrBeast", "newest")),
+    ("speel de tweede video af", ("ask",)),
+    ("hoe open ik het derde YouTube-zoekresultaat?", "chat"),
+    ("hoe toon ik de zoekresultaten voor elektrische fietsen op YouTube?", "chat"),
+    ("hoe bekijk ik de recentste upload van Campus Makers op YouTube?", "chat"),
+]
+
+CASES += [
+    ("zet een ander liedje op op spotify", ("spotify", "Volgend nummer")),
+    ("kan je een ander nummer op Spotify zetten?", ("spotify", "Volgend nummer")),
+    ("skip dit nummer op Spotify", ("spotify", "Volgend nummer")),
+    ("op Spotify het volgende liedje", ("spotify", "Volgend nummer")),
+    ("speel het vorige liedje af op Spotify", ("spotify", "Vorig nummer")),
+    ("pauzeer Spotify", ("spotify", "Pauzeren")),
+    ("hervat de muziek op Spotify", ("spotify", "Hervatten")),
+    ("zet geen ander liedje op op Spotify", "chat"),
+    ("wat gebeurt er als ik een nummer skip op Spotify?", "chat"),
+    ("hij zette een ander liedje op op Spotify", "chat"),
+    ("zeg letterlijk ‘pauzeer Spotify’", "chat"),
+    ("waarom zou ik Spotify pauzeren?", "chat"),
+    ("jij kan jou cursor toch gebruiken en op mijn computer gaan", "chat"),
+    ("kun je je muis bewegen?", "chat"),
+]
