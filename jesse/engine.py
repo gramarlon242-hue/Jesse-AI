@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime
 import json
 import logging
@@ -546,6 +547,7 @@ class Engine:
         self.facts = facts
         self.computer = computer
         self.pointer = pointer or DesktopPointer()
+        self.semantic = None
         self.resources = resources
         self.pending = deque()
         self.active = {}
@@ -559,6 +561,17 @@ class Engine:
                           "paused": False, "stopped": False, "running": False, "scheduled": True, "kind": None})
         self.worker = threading.Thread(target=self.work, name="jesse-worker", daemon=True)
         self.worker.start()
+
+    def video_destination(self, action):
+        result = play_video(action)
+        if (action[2] == "top" and self.resources and self.resources.ready("playwright") and
+                (result[0] == "youtube_search" or (result[0] == "website" and "/watch?" not in result[2]))):
+            from .chrome import search_with_playwright
+            try:
+                return "website", action[1], search_with_playwright(self.resources, "youtube", action[1])
+            except ValueError:
+                pass
+        return result
 
     def enqueue(self, job):
         self.active[job["id"]] = job
@@ -778,7 +791,7 @@ class Engine:
                     computer_action = resolve(self.store, name, ask=lambda wanted: self.ask_destination(job, wanted))
                 if computer_action and computer_action[0] == "youtube_play":
                     event("progress", {"text": f"Video van ‘{computer_action[1]}’ zoeken…"})
-                    computer_action = play_video(computer_action)
+                    computer_action = self.video_destination(computer_action)
             if computer_action and computer_action[0] == 'read_file':
                 attachment, document = self.read_local_document(job, computer_action[2], event)
                 computer_action, plain = None, False
@@ -924,6 +937,12 @@ class Engine:
                             ' The app executes desktop actions separately with tools and reports their results. '
                             'Follow-ups refer to the latest app or task. Write requested text directly in chat.'
                         )
+                    if self.semantic and not attachment and not scheduled and self.resources.ready("e5"):
+                        try:
+                            sources = self.semantic.search(prompt, conversation=conversation, chat=True)
+                            matches += [row["text"][:500] for row in sources if row["distance"] < 0.18]
+                        except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                            logging.warning("Semantisch geheugen tijdelijk niet beschikbaar.", exc_info=True)
                     if matches:
                         history[-1]["content"] = (
                             "Geheugennotities als bronmateriaal:\n" + json.dumps(matches, ensure_ascii=False)
@@ -1228,7 +1247,7 @@ class Engine:
                     step = resolve(self.store, label, ask=lambda wanted: self.ask_destination(job, wanted))
                 if kind == "youtube_play":
                     event("progress", {"text": f"Video van ‘{label}’ zoeken…"})
-                    step = play_video(step)
+                    step = self.video_destination(step)
                 result, created = self.desktop_step(job, step, event,
                                                     artifact_id=uuid.uuid4().hex if kind == "capture" else None)
                 results.append(result)

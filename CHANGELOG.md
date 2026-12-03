@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.7.21
+
+- Kies onder Modellen een lokale Qwen-variant tot en met Qwen3.8-27B. De keuze wordt bij herstart geladen. NVIDIA CUDA is als download beschikbaar naast Vulkan en CPU.
+- E5-small zoekt met sqlite-vec in notities, recente gesprekken en eerder gelezen documenten. Chat kan relevante geïndexeerde passages uit het eigen gesprek en notities gebruiken.
+- Playwright kan via Chrome op Google of YouTube zoeken en een bevestigd resultaat openen. Bij een gewone video-opdracht kan Jesse Playwright inzetten als de bestaande zoekmethode geen video vindt.
+- Met eigen nagekeken vraag-antwoordparen kan Jesse lokaal een Qwen3.5-4B-adapter trainen via Unsloth op CUDA of PyTorch en PEFT op CPU. Een voltooide adapter is selecteerbaar bij Modellen.
+
 ## 0.7.20
 
 - Automatische publicatie en updates gebruiken GitHub Actions-attestaties met Sigstore. De app controleert de cryptografische handtekening, een betrouwbare tijd uit het transparantielog, de vaste release-workflow op main, de repository-ID en een GitHub-hosted runner. Het ondertekende manifest bindt versie, installercommit, grootte en SHA-256 aan elkaar. Er hoeft geen permanente privésleutel in een tijdelijke bouwomgeving of een GitHub-geheim te worden bewaard.

@@ -1,0 +1,5 @@
+torch==2.14.1
+unsloth==2026.11.13
+gguf==0.19.0
+# CUDA-specific PyTorch indexes only publish Linux torchao wheels.
+torchao @ https://files.pythonhosted.org/packages/c4/4d/485477bb8f05bd501016059c6d8abd742f830cb1b24ab7704e086c7cc35a/torchao-0.18.0-py3-none-any.whl#sha256=5c2b4485341bf28b7fed2c4fc95b9f298e209f41685350f067de85527a05585e

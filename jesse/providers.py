@@ -197,7 +197,7 @@ class Models:
                 payload["repeat_penalty"] = 1.12
             if model["source"] == "Jesse lokaal":
                 payload["cache_prompt"] = True  # Reuse the fixed instructions for JSON decisions too.
-            if model["name"].startswith("Qwen3.5-"):
+            if model["name"].startswith(("Qwen3.5-", "Qwen3.8-")):
                 payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
                 if thinking:
                     payload["reasoning_format"] = "deepseek"  # reasoning arrives apart from the answer

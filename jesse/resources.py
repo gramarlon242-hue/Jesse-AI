@@ -1,8 +1,11 @@
 """Verified optional model and media engine downloads managed from Jesse."""
 
+import hashlib
+import json
 import os
 import shutil
 import threading
+import tempfile
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
@@ -59,7 +62,31 @@ VULKAN = Asset(
     39399649, "b285c881a21883a3aa61687c2b09046c54dfd423137f35b2cca651936c422693",
 )
 
+LLAMA_RELEASE = "https://github.com/ggml-org/llama.cpp/releases/download/b12845/"
+CUDA = Asset("llama-cuda.zip", LLAMA_RELEASE + "llama-b12845-bin-win-cuda-12.4-x64.zip", 371650106,
+             "86f9e4822d6a4d5e83e351ae7efc02689898e3c188bc1632d9f07e0aceff3218")
+CUDART = Asset("cudart.zip", LLAMA_RELEASE + "cudart-llama-bin-win-cuda-12.4-x64.zip", 391443627,
+               "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6")
+E5_BASE = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/"
+E5 = Asset("e5.onnx", E5_BASE + "model_qint8_avx512_vnni.onnx", 118346824,
+           "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88")
+TOKENIZER = Asset("e5.model", E5_BASE + "sentencepiece.bpe.model", 5069051,
+                  "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865")
+_wheel_manifest = Path(__file__).with_name("e5-windows.json").read_bytes()
+E5_WHEELS = tuple(Asset(**item) for item in json.loads(_wheel_manifest))
+E5_LIB = "lib-" + hashlib.sha256(_wheel_manifest).hexdigest()[:12]
+
+PLAYWRIGHT = Asset("playwright-1.65.3.zip",
+                   "https://files.pythonhosted.org/packages/f1/20/903370e136597096197c6a1516a51da837667f73e3a138514178cd85e62d/playwright-1.65.3-py3-none-win_amd64.whl",
+                   42583562, "679ef01e2b5af0d46338945614abb1d9243bba6c89a541ea1683140f25582cb4")
+UV = Asset("uv.zip", "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-x86_64-pc-windows-msvc.zip",
+           15723714, "12c4aa5774d2924cbc8b9b7a6b351951f9dfc5d7f11995742ed558434114bd1d")
+
 PACKS = {
+    "cuda": ("CUDA-versnelling voor NVIDIA (na herstart)", (CUDART, CUDA), "llama-server"),
+    "e5": ("Meertalig geheugen · E5-small", (*E5_WHEELS, TOKENIZER, E5), "onnxruntime"),
+    "playwright": ("Playwright voor zoeken in Chrome", (PLAYWRIGHT,), "driver/node"),
+    "training": ("Installatiehulp voor eigen training", (UV,), "uv"),
     "ffmpeg": ("Video- en audio-engine", (FFMPEG,), "ffmpeg"),
     "whisper": ("Whisper-transcriptie", (WHISPER, WHISPER_MODEL), "whisper-cli"),
     "diffusion": ("Lokaal beeldmodel", (SD, IMAGE_MODEL), "sd-cli"),
@@ -78,6 +105,8 @@ class Resources:
 
     def assets(self, name):
         assets = PACKS[name][1]
+        if name == "e5" and os.name != "nt":
+            return (TOKENIZER, E5)
         if name == "diffusion":
             legacy = self.folder / name / SD_MODEL.filename
             model = SD_MODEL if file_size(legacy) == SD_MODEL.size else IMAGE_MODEL
@@ -93,8 +122,10 @@ class Resources:
 
     def executable(self, name):
         command = PACKS[name][2]
-        if name == "vulkan" and os.name != "nt":
+        if name in ("vulkan", "cuda", "playwright", "training") and os.name != "nt":
             return None
+        if name == "e5":
+            return "onnxruntime"
         if name == "memory" and self.runtime and self.runtime.is_file():
             return str(self.runtime)
         if os.name == "nt":
@@ -112,6 +143,10 @@ class Resources:
         return None
 
     def ready(self, name):
+        if name == "e5":
+            folder = self.folder / name
+            return ((os.name != "nt" or (folder / E5_LIB / "onnxruntime").is_dir()) and
+                    all(file_size(folder / a.filename) == a.size for a in (E5, TOKENIZER)))
         exe, model = self.executable(name), self.model(name)
         return bool(exe and (model is None or file_size(model) == self.assets(name)[-1].size))
 
@@ -123,7 +158,7 @@ class Resources:
                           "ready" if self.ready(name) else "available" if os.name == "nt" or self.executable(name)
                           else "missing",
                  "detail": self.jobs[name][1] if name in self.jobs else ""}
-                for name, (label, _, _) in PACKS.items() if name != "vulkan" or os.name == "nt"
+                for name, (label, _, _) in PACKS.items() if name not in ("vulkan", "cuda", "playwright", "training") or os.name == "nt"
             ]
 
     def start(self, name):
@@ -170,6 +205,13 @@ class Resources:
                     return
                 if path.suffix == ".zip":
                     self.unpack(path, folder, name)
+            if name == "e5" and os.name == "nt" and not (folder / E5_LIB).exists():
+                with tempfile.TemporaryDirectory(dir=folder) as temp:
+                    lib = Path(temp) / "lib"
+                    for wheel in E5_WHEELS:
+                        with ZipFile(folder / wheel.filename) as package:
+                            package.extractall(lib)
+                    lib.rename(folder / E5_LIB)
             if not self.ready(name):
                 raise RuntimeError("Het mediapakket bevat geen uitvoerbare engine.")
             self.mark(name, "ready", "Gereed voor lokaal gebruik.", stop)
@@ -177,13 +219,30 @@ class Resources:
             self.mark(name, "failed", str(exc)[:180], stop)
 
     def unpack(self, path, folder, name):
+        if name == "playwright":
+            target = folder / "driver"
+            if target.is_dir():
+                return
+            with tempfile.TemporaryDirectory(dir=folder) as temp, ZipFile(path) as archive:
+                for member in archive.namelist():
+                    if member.startswith("playwright/driver/") or ".dist-info/licenses/" in member:
+                        archive.extract(member, temp)
+                staged = Path(temp) / "playwright" / "driver"
+                if not (staged / "node.exe").is_file() or not (staged / "package/index.js").is_file():
+                    raise ValueError("Het Playwright-pakket is onvolledig.")
+                staged.rename(target)
+            return
         executable = PACKS[name][2] + ".exe"
         with ZipFile(path) as archive:
             files = {Path(item.filename).name: item for item in archive.infolist()
                      if not item.is_dir() and Path(item.filename).suffix.lower() in (".exe", ".dll")}
-            if executable not in files:
+            if path.name == CUDART.filename:
+                if not any(file.startswith("cudart64") for file in files):
+                    raise ValueError("CUDA-runtime ontbreekt.")
+            elif executable not in files:
                 raise RuntimeError("De verwachte engine ontbreekt in het archief.")
-            for file, item in files.items():
+            for file in sorted(files, key=lambda member: member == executable):
+                item = files[file]
                 if file != executable and not file.lower().endswith(".dll"):
                     continue
                 temporary = (folder / file).with_suffix(".new")

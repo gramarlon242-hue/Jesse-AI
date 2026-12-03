@@ -68,6 +68,14 @@ class Store:
                     note INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
                     digest TEXT NOT NULL, vector TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS semantic_vectors(
+                    note INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+                    message INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+                    digest TEXT NOT NULL, vector BLOB NOT NULL,
+                    UNIQUE(note,digest), UNIQUE(message,digest)
+                );
+                CREATE TRIGGER IF NOT EXISTS invalidate_note_vectors AFTER UPDATE OF text ON notes
+                BEGIN DELETE FROM semantic_vectors WHERE note=NEW.id; END;
                 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             """)
             db.execute("DELETE FROM events WHERE task IN (SELECT t.id FROM tasks t "

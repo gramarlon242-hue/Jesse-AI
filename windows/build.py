@@ -76,6 +76,18 @@ def prepare_llama(source, crt, runtime):
             (runtime / name).write_bytes(bundle.read(member))
 
 
+SQLITE_VEC_URL = "https://files.pythonhosted.org/packages/42/89/81b2907cda14e566b9bf215e2ad82fc9b349edf07d2010756ffdb902f328/sqlite_vec-0.1.9-py3-none-win_amd64.whl"
+SQLITE_VEC_HASH = "4a28dc12fa4b53d7b1dced22da2488fade444e96b5d16fd2d698cd670675cf32"
+
+
+def prepare_vec(source, payload):
+    with ZipFile(source) as bundle:
+        for name in ("sqlite_vec/__init__.py", "sqlite_vec/vec0.dll"):
+            bundle.extract(name, payload)
+    for notice in (HERE / "notices").glob("sqlite-vec-*.txt"):
+        shutil.copyfile(notice, payload / "licences" / notice.name)
+
+
 def prepare_pdf(source, payload):
     # Pure Python: the embedded runtime imports this from its existing parent path.
     with ZipFile(source) as bundle:
@@ -178,6 +190,7 @@ def main():
             "-o", str(payload / "JesseAI.exe"), ".",
         ], cwd=HERE, env={**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0"}, check=True)
         bundle_notices(args.go, payload / "licences")
+        prepare_vec(verified_download(staging / "vec.whl", SQLITE_VEC_URL, SQLITE_VEC_HASH), payload)
         pdf_reader = verified_download(staging / 'pypdf.whl', PYPDF_URL, PYPDF_SHA256, args.pypdf_wheel)
         prepare_pdf(pdf_reader, payload)
         diffusion = verified_download(staging / "diffusion.zip", SD_URL, SD_SHA256, args.diffusion_zip)

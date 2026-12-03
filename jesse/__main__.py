@@ -24,15 +24,17 @@ from urllib.parse import parse_qs, urlsplit
 from .browser import read_page, website
 from .app_installs import AppInstallations
 from .apps import app_catalog, open_app, save_address
-from .chrome import open_chrome
+from .chrome import open_chrome, search_with_playwright
 from .computer import automate
 from . import __version__
 from .desktop_pointer import DesktopPointer
-from .desktop_setup import DesktopSetup, automatic_vulkan
+from .desktop_setup import CHAT_MODELS, DETAILED, DesktopSetup, automatic_vulkan
 from .documents import FORMATS
 from .engine import Engine, attachment_image, attachment_file
 from .document_input import MIMES as DOCUMENT_MIMES, MAX_BYTES, upload_info
 from .memory import notes_search
+from .semantic import SemanticMemory
+from .training import Trainer
 from .providers import Models, NO_CONSOLE, hardware
 from .resources import Resources
 from .store import Store, now
@@ -79,7 +81,17 @@ class App(ThreadingHTTPServer):
             # A small verified runtime downloads in the background. Chat can keep using CPU until it is ready.
             self.resources.start('vulkan')
             gpu = self.resources.folder / 'vulkan' / 'llama-server.exe'
-        self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None) if local_runtime else None
+        self.trainer = Trainer(data, self.resources)
+        self.semantic = SemanticMemory(self.store, self.resources)
+        self.chat_choice = self.saved_model()
+        choice = CHAT_MODELS.get(self.chat_choice)
+        adapter = None
+        if self.chat_choice == "trained" and self.trainer.path.is_file():
+            choice, adapter = DETAILED, self.trainer.path
+        cuda = self.resources.executable("cuda") if self.desktop and self.setting("cuda") else None
+        self.setup = DesktopSetup(self.hardware, local_runtime, data, Path(gpu) if gpu else None,
+                                  choice=choice, cuda_runtime=Path(cuda) if cuda else None,
+                                  adapter=adapter) if local_runtime else None
         self.vision_setup = DesktopSetup(self.hardware, local_runtime, data, vision=True) if local_runtime else None
         self.models = Models(llama_port, self.hardware, self.setup, self.vision_setup)
         self.plugins = data / "plugins"
@@ -87,10 +99,15 @@ class App(ThreadingHTTPServer):
         self.launcher = os.environ.get("JESSE_DESKTOP_EXECUTABLE") if self.desktop else None
         self.pointer = DesktopPointer(self.launcher, not self.setting("hide_desktop_pointer"))
         self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.pointer)
+        self.engine.semantic = self.semantic
         self.workspace = Workspace(self.store, self.engine, data)
         if self.desktop:
             from .installed import warmup
             warmup()
+
+    def saved_model(self):
+        rows = self.store.query("SELECT value FROM settings WHERE key='chat_model'")
+        return rows[0]["value"] if rows else "auto"
 
     def setting(self, key):
         rows = self.store.query('SELECT value FROM settings WHERE key=?', key)
@@ -108,6 +125,10 @@ class App(ThreadingHTTPServer):
                 expire_clipboard()
             if getattr(self, "setup", None):
                 self.setup.close()
+            if getattr(self, "semantic", None):
+                self.semantic.close()
+            if getattr(self, "trainer", None):
+                self.trainer.close()
             if getattr(self, "vision_setup", None):
                 self.vision_setup.close()
         finally:
@@ -209,7 +230,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/models":
             data = {"hardware": self.server.hardware, "models": self.server.models.catalog(),
                     "checkpoints": [] if self.server.desktop else checkpoints(),
-                    "vulkan": self.server.setting("vulkan"),
+                    "vulkan": self.server.setting("vulkan"), "cuda": self.server.setting("cuda"),
+                    "chat_choice": self.server.saved_model(),
+                    "choices": [{"name": m.name, "size": m.size} for m in CHAT_MODELS.values()],
+                    "training": self.server.trainer.status(),
                     "desktop_setup": self.server.setup.status() if self.server.setup else None}
         elif path == "/api/resources":
             data = self.server.resources.status()
@@ -350,6 +374,31 @@ class Handler(BaseHTTPRequestHandler):
             follow = body.get("action") in ("click", "write") and body.get("cursor") is True
             with self.server.pointer.during("follow" if follow else None):
                 self.send(200, automate(body))
+            return
+        elif path == "/api/search-chrome" and self.server.desktop:
+            address = search_with_playwright(self.server.resources, body.get("site"), clean(body.get("query"), 500))
+            with self.server.pointer.during("chrome"):
+                open_chrome(address)
+        elif path == "/api/chat-model" and self.server.setup:
+            name = body.get("name")
+            if name == "trained" and not self.server.trainer.path.is_file():
+                raise ValueError("Train eerst een eigen adapter.")
+            if not isinstance(name, str) or name not in ("trained", "auto") and name not in CHAT_MODELS:
+                raise ValueError("Onbekend chatmodel.")
+            self.server.store.write("INSERT OR REPLACE INTO settings VALUES('chat_model',?)", name)
+        elif path == "/api/train" and self.server.desktop:
+            self.server.trainer.start(body.get("examples"))
+        elif path == "/api/train-stop" and self.server.desktop:
+            self.server.trainer.close()
+        elif path == "/api/cuda" and self.server.desktop:
+            enabled = body.get("enabled")
+            if type(enabled) is not bool:
+                raise ValueError("Kies of CUDA gebruikt wordt.")
+            if enabled:
+                self.server.resources.start("cuda")
+            self.server.store.write("INSERT OR REPLACE INTO settings VALUES('cuda',?)", "1" if enabled else "0")
+        elif path == "/api/note-search" and self.server.resources.ready("e5"):
+            self.send(200, self.server.semantic.search(clean(body.get("query"), 800)))
             return
         elif path == "/api/note-search":
             self.send(200, notes_search(self.server.store, self.server.resources, clean(body.get("query"), 800)))

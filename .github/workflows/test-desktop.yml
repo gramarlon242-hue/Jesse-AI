@@ -20,6 +20,14 @@ on:
       - 'jesse/mail_task.py'
       - 'jesse/research.py'
       - 'jesse/chrome.py'
+      - 'jesse/resources.py'
+      - 'jesse/semantic.py'
+      - 'jesse/e5-windows.json'
+      - 'jesse/search_chrome.cjs'
+      - 'jesse/train_adapter.py'
+      - 'jesse/training.py'
+      - 'jesse/training-windows.txt'
+      - 'jesse/training-cpu.txt'
       - 'windows/test_chrome_and_apps.py'
       - 'tests/test_desktop_agent.py'
       - 'windows/test_desktop_automation.py'
@@ -42,6 +50,14 @@ on:
       - 'jesse/mail_task.py'
       - 'jesse/research.py'
       - 'jesse/chrome.py'
+      - 'jesse/resources.py'
+      - 'jesse/semantic.py'
+      - 'jesse/e5-windows.json'
+      - 'jesse/search_chrome.cjs'
+      - 'jesse/train_adapter.py'
+      - 'jesse/training.py'
+      - 'jesse/training-windows.txt'
+      - 'jesse/training-cpu.txt'
       - 'windows/test_chrome_and_apps.py'
       - 'tests/test_desktop_agent.py'
       - 'windows/test_desktop_automation.py'
@@ -51,7 +67,7 @@ permissions:
 jobs:
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -64,6 +80,7 @@ jobs:
       - run: python -m unittest tests.test_desktop_agent tests.test_task_plans
       - run: python windows/test_desktop_automation.py
       - run: python windows/test_chrome_and_apps.py
+      - run: python windows/test_local_integrations.py
   verify-updates:
     strategy:
       matrix:
