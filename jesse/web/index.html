@@ -120,8 +120,8 @@
         <select id="chat-choice"></select><p id="choice-status" role="status"></p>
       </div>
       <details class="panel" data-desktop hidden>
-        <summary>Eigen antwoorden trainen met Unsloth</summary>
-        <p>Download de installatiehulp hieronder. De eerste training haalt Python, trainingssoftware en Qwen 4B op. Dit vraagt meerdere GB vrije ruimte en geschikte trainingshardware. Je voorbeelden worden lokaal verwerkt.</p>
+        <summary>Eigen antwoorden trainen</summary>
+        <p>Download de installatiehulp hieronder. De eerste training downloadt software en het 4B-basismodel (circa 9,3 GB aan modelgewichten). Jesse traint lokaal met Unsloth op een geschikte NVIDIA-GPU of met PyTorch op de CPU. CPU-training kan lang duren en vraagt veel werkgeheugen.</p>
         <form id="example-form" class="stack">
           <label for="train-question">Voorbeeldvraag</label><textarea id="train-question" required maxlength="2000"></textarea>
           <label for="train-answer">Gewenst antwoord</label><textarea id="train-answer" required maxlength="2000"></textarea>

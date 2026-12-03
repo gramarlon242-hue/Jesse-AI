@@ -35,12 +35,14 @@ def main():
         assert list(cuda.parent.glob("cudart64*.dll"))
         subprocess.run([str(cuda), "--version"], cwd=cuda.parent, timeout=30, check=True)
         uv = resources.executable("training")
-        subprocess.run([uv, "pip", "compile", "--python-version", "3.12",
-                        "--python-platform", "x86_64-pc-windows-msvc", "--torch-backend", "cu130",
-                        "--output-file", str(data / "training-resolved.txt"),
-                        str(build.HERE.parent / "jesse/training-windows.txt")],
-                       check=True, timeout=180, env={**os.environ, "UV_CACHE_DIR": str(data / "uv-cache")})
-        assert "triton-windows==" in (data / "training-resolved.txt").read_text(encoding="utf-8")
+        for backend, filename, expected in (("cu130", "training-windows.txt", "triton-windows=="),
+                                            ("cpu", "training-cpu.txt", "peft==")):
+            resolved = data / (backend + "-resolved.txt")
+            subprocess.run([uv, "pip", "compile", "--python-version", "3.12",
+                            "--python-platform", "x86_64-pc-windows-msvc", "--torch-backend", backend,
+                            "--output-file", str(resolved), str(build.HERE.parent / "jesse" / filename)],
+                           check=True, timeout=180, env={**os.environ, "UV_CACHE_DIR": str(data / "uv-cache")})
+            assert expected in resolved.read_text(encoding="utf-8")
 
 
 def check_model(data):

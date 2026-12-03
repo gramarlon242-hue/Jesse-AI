@@ -1,7 +1,8 @@
 """Train text responses for the exact Qwen3.5-4B backbone and export an MLP LoRA for llama.cpp."""
 import json
-import subprocess
+import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -39,20 +40,41 @@ def export_adapter(weights, target):
         file.replace(target)
 
 
-def train(examples, target):
-    from unsloth import FastVisionModel
-    import torch
+BASE = "Qwen/Qwen3.5-4B"
+REVISION = "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
 
-    model, processor = FastVisionModel.from_pretrained(
-        "Qwen/Qwen3.5-4B", revision="851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
-        use_exact_model_name=True, load_in_4bit=True, max_seq_length=1536, trust_remote_code=False)
+
+def train(examples, target, backend):
+    if backend == "cuda":
+        from unsloth import FastVisionModel
+        model, processor = FastVisionModel.from_pretrained(
+            BASE, revision=REVISION, use_exact_model_name=True,
+            load_in_4bit=True, max_seq_length=1536, trust_remote_code=False)
+    elif backend == "cpu":
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoTokenizer
+        torch.set_num_threads(max(1, min(6, (os.cpu_count() or 2) // 2)))
+        model = AutoModelForImageTextToText.from_pretrained(
+            BASE, revision=REVISION, dtype=torch.bfloat16, trust_remote_code=False)
+        processor = AutoTokenizer.from_pretrained(BASE, revision=REVISION, trust_remote_code=False)
+    else:
+        raise ValueError("Onbekende trainingsengine.")
     modules = [name for name, _ in model.named_modules()
-               if re.search(r"\.layers\.\d+\.mlp\.down_proj$", name) and "visual" not in name]
+               if re.search(r"\.layers\.\d+\.mlp\.down_proj$", name)
+               and not {"visual", "mtp"}.intersection(name.split("."))]
     if not modules:
         raise ValueError("De verwachte taallagen ontbreken.")
-    model = FastVisionModel.get_peft_model(model, target_modules=modules, r=8, lora_alpha=8,
-                                           lora_dropout=0, bias="none", random_state=3407)
-    FastVisionModel.for_training(model)
+    if backend == "cuda":
+        model = FastVisionModel.get_peft_model(model, target_modules=modules, r=8, lora_alpha=8,
+                                               lora_dropout=0, bias="none", random_state=3407)
+        FastVisionModel.for_training(model)
+    else:
+        from peft import get_peft_model, LoraConfig
+        torch.manual_seed(3407)
+        model = get_peft_model(model, LoraConfig(target_modules=modules, r=8, lora_alpha=8, bias="none"))
+        model.train()
+    import torch
+
     tokenizer = getattr(processor, "tokenizer", processor)
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=0.0001)
     for row in examples:
@@ -83,14 +105,20 @@ def prepare_and_train(uv, examples, target):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if not python.is_file():
         subprocess.run([uv, "venv", "--python", "3.12", str(env_dir)], check=True, creationflags=flags)
-    requirements = Path(__file__).with_name("training-windows.txt")
-    subprocess.run([uv, "pip", "install", "--python", str(python), "--torch-backend", "auto",
-                    "--requirements", str(requirements)], check=True, creationflags=flags)
-    subprocess.run([str(python), __file__, str(examples), str(target)], check=True, creationflags=flags)
+    pip = [uv, "pip", "install", "--python", str(python), "--torch-backend", "auto"]
+    subprocess.run([*pip, "torch==2.14.1"], check=True, creationflags=flags)
+    probe = subprocess.check_output([str(python), "-c",
+        "import torch; print('cuda' if torch.version.cuda and torch.cuda.is_available() else 'cpu')"],
+        text=True, creationflags=flags).strip()
+    if probe not in ("cpu", "cuda"):
+        raise ValueError("De trainingsengine kon niet worden bepaald.")
+    requirements = Path(__file__).with_name("training-windows.txt" if probe == "cuda" else "training-cpu.txt")
+    subprocess.run([*pip, "--requirements", str(requirements)], check=True, creationflags=flags)
+    subprocess.run([str(python), __file__, probe, str(examples), str(target)], check=True, creationflags=flags)
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == "--prepare":
         prepare_and_train(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]))
     else:
-        train(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]))
+        train(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")), Path(sys.argv[3]), sys.argv[1])

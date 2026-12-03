@@ -86,7 +86,7 @@ PACKS = {
     "cuda": ("CUDA-versnelling voor NVIDIA (na herstart)", (CUDART, CUDA), "llama-server"),
     "e5": ("Meertalig geheugen · E5-small", (*E5_WHEELS, TOKENIZER, E5), "onnxruntime"),
     "playwright": ("Playwright voor zoeken in Chrome", (PLAYWRIGHT,), "driver/node"),
-    "training": ("Installatiehulp voor Unsloth-training", (UV,), "uv"),
+    "training": ("Installatiehulp voor eigen training", (UV,), "uv"),
     "ffmpeg": ("Video- en audio-engine", (FFMPEG,), "ffmpeg"),
     "whisper": ("Whisper-transcriptie", (WHISPER, WHISPER_MODEL), "whisper-cli"),
     "diffusion": ("Lokaal beeldmodel", (SD, IMAGE_MODEL), "sd-cli"),

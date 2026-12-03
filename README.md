@@ -36,7 +36,7 @@ Onder **Modellen → Chatmodel bij de volgende start** zie je de beschikbare dow
 
 - **Geheugen** kan met het E5-small-pakket op betekenis zoeken in notities, recente gesprekken en eerder gelezen documenten. In chat haalt Jesse alleen passende passages op uit notities en het huidige gesprek.
 - **Browser** kan met het Playwright-pakket op Google zoeken of een gevonden YouTube-video openen in Chrome. Een pagina die toestemming vraagt kan de zoekactie onderbreken.
-- **Modellen → Eigen antwoorden trainen met Unsloth** gebruikt uitsluitend de vragen en gewenste antwoorden die je zelf toevoegt. Installeer de trainingshulp, voeg voorbeelden toe en start de training. De eerste training downloadt een aparte Python-omgeving, de trainingssoftware en het 4B-basismodel. Dit vereist geschikte trainingshardware en extra schijfruimte. Na een geslaagde training kun je de optie **Qwen3.5-4B met eigen training** kiezen en op **Opnieuw starten** klikken. Je kunt altijd terugschakelen naar het basismodel.
+- **Modellen → Eigen antwoorden trainen** gebruikt uitsluitend de vragen en gewenste antwoorden die je zelf toevoegt. Installeer de trainingshulp, voeg voorbeelden toe en start de training. De eerste training downloadt een aparte Python-omgeving, de trainingssoftware en het 4B-basismodel. Jesse gebruikt Unsloth met een geschikte NVIDIA-GPU en kan anders op de CPU trainen met PyTorch en PEFT. De modelgewichten voor training zijn circa 9,3 GB. Vooral CPU-training kan lang duren en veel werkgeheugen gebruiken. Na een geslaagde training kun je de optie **Qwen3.5-4B met eigen training** kiezen en op **Opnieuw starten** klikken. Je kunt altijd terugschakelen naar het basismodel.
 
 ## Gebruik
 

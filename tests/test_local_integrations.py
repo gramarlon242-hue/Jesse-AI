@@ -97,19 +97,24 @@ class LocalIntegrations(TestCase):
         with TemporaryDirectory() as temp:
             target = Path(temp) / "adapter.gguf"
             examples = Path(temp) / "reviewed.json"
-            with patch("jesse.train_adapter.subprocess.run") as run:
-                prepare_and_train("uv.exe", examples, target)
-                create, install, train = [call.args[0] for call in run.call_args_list]
-                self.assertEqual(create[:2], ["uv.exe", "venv"])
-                self.assertEqual(install[:3], ["uv.exe", "pip", "install"])
-                self.assertTrue(Path(install[-1]).is_file())
-                self.assertEqual(train[0], install[4])
-                self.assertEqual(train[-2:], [str(examples), str(target)])
-                run.reset_mock()
-                run.side_effect = [None, subprocess.CalledProcessError(1, install)]
-                with self.assertRaises(subprocess.CalledProcessError):
+            for backend, deps in (("cuda", "training-windows.txt"), ("cpu", "training-cpu.txt")):
+                with self.subTest(backend=backend), patch("jesse.train_adapter.subprocess.run") as run, \
+                        patch("jesse.train_adapter.subprocess.check_output", return_value=backend):
                     prepare_and_train("uv.exe", examples, target)
-                self.assertEqual(run.call_count, 2)
+                    create, bootstrap, install, train = [call.args[0] for call in run.call_args_list]
+                    self.assertEqual(create[:2], ["uv.exe", "venv"])
+                    self.assertEqual(bootstrap[-1], "torch==2.14.1")
+                    self.assertEqual(install[:3], ["uv.exe", "pip", "install"])
+                    requirements = Path(install[-1])
+                    self.assertEqual(requirements.name, deps)
+                    self.assertTrue(requirements.is_file())
+                    self.assertEqual(train[0], install[4])
+                    self.assertEqual(train[2:], [backend, str(examples), str(target)])
+                    run.reset_mock()
+                    run.side_effect = [None, subprocess.CalledProcessError(1, install)]
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        prepare_and_train("uv.exe", examples, target)
+                    self.assertEqual(run.call_count, 2)
 
     @skipUnless(importlib.util.find_spec("sqlite_vec"), "sqlite-vec vereist voor deze integratietest")
     def test_memory_scope_excludes_other_chat_reuses_vectors_and_invalidates_edits(self):

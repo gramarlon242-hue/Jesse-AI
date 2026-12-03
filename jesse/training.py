@@ -47,7 +47,7 @@ class Trainer:
         examples = reviewed_examples(raw)
         uv = self.resources.executable("training")
         if not uv:
-            raise ValueError("Download eerst de installatiehulp voor Unsloth bij Modellen.")
+            raise ValueError("Download eerst de installatiehulp voor eigen training bij Modellen.")
         with self.lock:
             if self.process and self.process.poll() is None:
                 raise ValueError("Er loopt al een training.")
