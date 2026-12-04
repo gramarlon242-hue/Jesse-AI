@@ -1,5 +1,6 @@
 """Provision and run the desktop app's own CPU language model."""
 
+import json
 import logging
 import os
 import re
@@ -48,16 +49,27 @@ VISION = Model("Qwen3.5-0.8B Vision", "Qwen3.5-0.8B-Q4_0.gguf", VISION_REVISION,
 PROJECTOR = Model("Beeldadapter", "mmproj-Qwen3.5-0.8B-Q8_0.gguf", VISION_REVISION, 115923616,
                   "6c956be1be0cedf25f0c0452c0ec3d084608a5207ffca064f28ced88ace4d84d", VISION_REPO)
 COMPACT = replace(VISION, name="Qwen3.5-0.8B")
-ASSISTANT = Model("Qwen3.5-2B", "Qwen3.5-2B-Q4_K_M.gguf", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
-                  1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+# Q4_0: llama.cpp repacks these weights for the processor's vector units at load time. Measured with the 4B on
+# four cores: 6.3-6.5 -> 9.7-10.7 tokens per second while writing, the same answers in practice.
+ASSISTANT = Model("Qwen3.5-2B", "Qwen3.5-2B-Q4_0.gguf", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+                  1214873856, "cd70221bebaee0503e0f6717e174250cd7825aa88438b3aabec9ad55731d9bb1",
                   "unsloth/Qwen3.5-2B-GGUF")
-DETAILED = Model("Qwen3.5-4B", "Qwen3.5-4B-Q4_K_M.gguf", "e87f176479d0855a907a41277aca2f8ee7a09523",
-                 2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+DETAILED = Model("Qwen3.5-4B", "Qwen3.5-4B-Q4_0.gguf", "e87f176479d0855a907a41277aca2f8ee7a09523",
+                 2583221408, "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb",
                  "unsloth/Qwen3.5-4B-GGUF")
-SMART = Model("Qwen3.5-9B", "Qwen3.5-9B-Q4_K_M.gguf", "3885219b6810b007914f3a7950a8d1b469d598a5",
-              5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+SMART = Model("Qwen3.5-9B", "Qwen3.5-9B-Q4_0.gguf", "3885219b6810b007914f3a7950a8d1b469d598a5",
+              5379417312, "17670346b4260ddcb0173965145155885024f3c9a4a24389a3370751edbcde24",
               "unsloth/Qwen3.5-9B-GGUF")
-
+# Files from Jesse 0.7.22 and earlier: the same models, slower on a processor. They keep working until the
+# faster file has arrived in the background, and are removed after that.
+PREVIOUS = {
+    ASSISTANT.name: replace(ASSISTANT, filename="Qwen3.5-2B-Q4_K_M.gguf", size=1280835840,
+                            digest="aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"),
+    DETAILED.name: replace(DETAILED, filename="Qwen3.5-4B-Q4_K_M.gguf", size=2740937888,
+                           digest="00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"),
+    SMART.name: replace(SMART, filename="Qwen3.5-9B-Q4_K_M.gguf", size=5680522464,
+                        digest="03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"),
+}
 EXPERT = Model("Qwen3.8-27B", "Qwen3.8-27B-UD-Q4_K_M.gguf", "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
                16564259744, "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
                "unsloth/Qwen3.8-27B-GGUF")
@@ -68,7 +80,8 @@ def model_choices(data):
     folder = data / "models"
     options = []
     for model in CHAT_MODELS.values():
-        cached = file_size(folder / model.filename) == model.size
+        cached = file_size(folder / model.filename) == model.size or (
+            model.name in PREVIOUS and file_size(folder / PREVIOUS[model.name].filename) == PREVIOUS[model.name].size)
         if not cached and model is COMPACT:
             cached = file_size(folder / "vision" / model.filename) == model.size
         options.append({"name": model.name, "size": model.size, "downloaded": cached})
@@ -83,7 +96,9 @@ def preferred_chat_model(ram, data, threads=0, graphics=False):
     options = ((SMART, 15), (DETAILED, 11), (ASSISTANT, 7)) if threads >= 8 and graphics else ((DETAILED, 11), (ASSISTANT, 7))
     for model, minimum in options:
         path = folder / model.filename
+        older = PREVIOUS.get(model.name)
         if ram >= minimum * 1024 ** 3 and (file_size(path) == model.size or
+                (older and file_size(folder / older.filename) == older.size) or
                 free >= remaining_bytes(path, model, parallel=True) + 250 * BLOCK):
             return model
     return COMPACT
@@ -97,6 +112,15 @@ def automatic_vulkan(hardware):
     software = r'microsoft basic|microsoft remote|remote display|llvmpipe|lavapipe|software|warp|virtualbox|vmware'
     return any(gpu.get('vram_mib', 0) >= 2048 and not re.search(software, gpu.get('name', ''), re.I)
                for gpu in hardware.get('vram', []))
+
+
+def retire(path):
+    """Remove an outdated model file and its verification note (never while that file is running)."""
+    for item in (path, path.with_name(path.name + ".verified")):
+        try:
+            item.unlink(missing_ok=True)
+        except OSError:
+            logging.info("Kon %s nog niet verwijderen", item.name)
 
 
 def dedicated_graphics(hardware):
@@ -127,6 +151,7 @@ class DesktopSetup:
         if vision:
             self.directory /= "vision"
         self.threads, self.batch_threads = cpu_threads(hardware)
+        self.graphics = ";".join(sorted(str(gpu) for gpu in hardware.get("gpus") or []))
         ram = hardware.get("ram_bytes") or 0
         # Two engines may run (chat and vision). Do not let each grow an 8 GiB prompt archive.
         self.cache_mib = max(128, min(1024, int(ram) // (32 * 1024**2)))
@@ -199,14 +224,23 @@ class DesktopSetup:
             target = self.directory / model.filename
             pending_upgrade = None
             verified = model is not COMPACT and verified_file(target, model)
+            older = PREVIOUS.get(model.name)
+            if older and verified:
+                retire(self.directory / older.filename)
+            elif older and verified_file(self.directory / older.filename, older):
+                # The same model in its earlier, slower file: chat at once and fetch the faster file meanwhile.
+                pending_upgrade = (model, target)
+                target, verified = self.directory / older.filename, True
             if not self.explicit_choice and not verified:
                 for cached in (DETAILED, ASSISTANT, COMPACT):
                     if cached.size >= model.size:
                         continue
-                    paths = [self.directory / cached.filename]
+                    paths = [(self.directory / cached.filename, cached)]
                     if cached is COMPACT:
-                        paths.append(self.directory / "vision" / cached.filename)
-                    available = next((path for path in paths if verified_file(path, cached)), None)
+                        paths.append((self.directory / "vision" / cached.filename, cached))
+                    if cached.name in PREVIOUS:
+                        paths.append((self.directory / PREVIOUS[cached.name].filename, PREVIOUS[cached.name]))
+                    available = next((path for path, variant in paths if verified_file(path, variant)), None)
                     if available:
                         pending_upgrade = (model, target)
                         with self.lock:
@@ -227,10 +261,12 @@ class DesktopSetup:
                 fallbacks = ((DETAILED, ASSISTANT, COMPACT, STANDARD, LIGHT) if model is SMART else
                              (ASSISTANT, COMPACT, STANDARD, LIGHT) if model is DETAILED else (COMPACT, STANDARD, LIGHT))
                 for fallback in fallbacks:
-                    previous = self.directory / fallback.filename
                     if self.stopped.is_set():
                         return
-                    if fallback is not model and verified_file(previous, fallback):
+                    variants = [fallback, *([PREVIOUS[fallback.name]] if fallback.name in PREVIOUS else [])]
+                    previous = next((self.directory / variant.filename for variant in variants
+                                     if verified_file(self.directory / variant.filename, variant)), None)
+                    if fallback is not model and previous:
                         with self.lock:
                             self.model = fallback
                         target = previous
@@ -240,7 +276,7 @@ class DesktopSetup:
             if self.stopped.is_set():
                 return
             for runtime, backend in ((self.cuda_runtime, "CUDA"), (self.gpu_runtime, "Vulkan")):
-                if not runtime or not accelerator_available(runtime, backend):
+                if not runtime or not self.accelerator(runtime, backend):
                     continue
                 try:
                     if self.launch(target, runtime, backend):
@@ -278,6 +314,32 @@ class DesktopSetup:
             except (OSError, ValueError):
                 logging.info("Opwarmen van het model is overgeslagen.", exc_info=True)
                 return
+
+    def accelerator(self, runtime, backend):
+        """accelerator_available, remembered per engine file and graphics hardware: asking the drivers
+        takes seconds at every start. A failed launch still falls back to the processor."""
+        try:
+            stat = runtime.stat()
+        except OSError:
+            return False
+        key = f"{backend}|{runtime}|{stat.st_size}|{stat.st_mtime_ns}|{self.graphics}"
+        notes = self.directory / "devices.json"
+        try:
+            known = json.loads(notes.read_text(encoding="utf-8"))
+            if not isinstance(known, dict):
+                known = {}
+        except (OSError, ValueError):
+            known = {}
+        if isinstance(known.get(key), bool):
+            return known[key]
+        found = accelerator_available(runtime, backend)
+        known = {name: value for name, value in known.items() if not name.startswith(backend + "|")}
+        known[key] = found
+        try:
+            notes.write_text(json.dumps(known), encoding="utf-8")
+        except OSError:
+            pass
+        return found
 
     def fetch_quietly(self, model, target):
         try:

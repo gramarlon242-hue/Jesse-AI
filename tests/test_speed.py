@@ -109,3 +109,86 @@ class WarmsThePromptCache(TestCase):
         setup.warmup = lambda: [[{"role": "system", "content": "a"}]]
         with patch("jesse.desktop_setup.read_json", side_effect=OSError("down")):
             setup.warm("http://x", {})  # no exception
+
+
+class MovesToTheFasterFile(TestCase):
+    def setup(self, folder, choice=None):
+        from jesse.desktop_setup import DesktopSetup
+        data = Path(folder)
+        binary = data / "engine"
+        binary.touch()
+        with patch.object(DesktopSetup, "install"):
+            setup = DesktopSetup({"ram_bytes": 16 * 1024**3, "threads": 4}, binary, data, choice=choice)
+        setup.directory.mkdir(parents=True, exist_ok=True)
+        return setup
+
+    def test_the_old_file_keeps_chatting_while_the_fast_one_downloads(self):
+        from jesse.desktop_setup import DETAILED, PREVIOUS
+        older = PREVIOUS[DETAILED.name]
+        with TemporaryDirectory() as folder:
+            setup = self.setup(folder, DETAILED)
+            started, fetched = [], []
+            with patch("jesse.desktop_setup.verified_file", side_effect=lambda path, model: model is older), \
+                    patch.object(setup, "launch", side_effect=lambda target, *a: started.append((target.name, setup.model)) or True), \
+                    patch.object(setup, "fetch_quietly", side_effect=lambda model, target: fetched.append((model, target.name))):
+                setup.run()
+                setup.upgrade.join(5)
+            self.assertEqual(started, [(older.filename, DETAILED)])  # same model, no waiting
+            self.assertEqual(fetched, [(DETAILED, DETAILED.filename)])
+
+    def test_once_the_fast_file_is_there_the_old_one_is_removed(self):
+        from jesse.desktop_setup import DETAILED, PREVIOUS
+        older = PREVIOUS[DETAILED.name]
+        with TemporaryDirectory() as folder:
+            setup = self.setup(folder, DETAILED)
+            old = setup.directory / older.filename
+            old.write_bytes(b"x")
+            old.with_name(old.name + ".verified").write_text("{}")
+            started = []
+            with patch("jesse.desktop_setup.verified_file", side_effect=lambda path, model: model is DETAILED), \
+                    patch.object(setup, "launch", side_effect=lambda target, *a: started.append(target.name) or True):
+                setup.run()
+            self.assertEqual(started, [DETAILED.filename])
+            self.assertFalse(old.exists())
+            self.assertFalse(old.with_name(old.name + ".verified").exists())
+            self.assertIsNone(setup.upgrade)
+
+    def test_choices_count_the_old_file_as_downloaded(self):
+        from jesse.desktop_setup import DETAILED, PREVIOUS, model_choices
+        older = PREVIOUS[DETAILED.name]
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            (data / "models").mkdir()
+            with patch("jesse.desktop_setup.file_size", side_effect=lambda path: older.size if path.name == older.filename else 0):
+                row = next(row for row in model_choices(data) if row["name"] == DETAILED.name)
+            self.assertTrue(row["downloaded"])
+
+    def test_the_fast_files_are_q4_0(self):
+        from jesse.desktop_setup import ASSISTANT, DETAILED, SMART
+        for model in (ASSISTANT, DETAILED, SMART):
+            self.assertTrue(model.filename.endswith("-Q4_0.gguf"), model.filename)
+            self.assertEqual(len(model.digest), 64)
+
+
+class RemembersGraphicsDrivers(TestCase):
+    def test_the_driver_question_is_asked_once(self):
+        from jesse.desktop_setup import DesktopSetup
+        with TemporaryDirectory() as folder:
+            data = Path(folder)
+            runtime = data / "llama-server.exe"
+            runtime.write_bytes(b"engine")
+            with patch.object(DesktopSetup, "install"):
+                setup = DesktopSetup({"ram_bytes": 1, "threads": 4, "gpus": ["Radeon"]}, runtime, data)
+            setup.directory.mkdir(parents=True)
+            with patch("jesse.desktop_setup.accelerator_available", return_value=True) as ask:
+                self.assertTrue(setup.accelerator(runtime, "Vulkan"))
+                self.assertTrue(setup.accelerator(runtime, "Vulkan"))
+                self.assertEqual(ask.call_count, 1)
+                setup.graphics = "GeForce"  # another graphics card: ask again
+                self.assertTrue(setup.accelerator(runtime, "Vulkan"))
+                self.assertEqual(ask.call_count, 2)
+            runtime.write_bytes(b"new engine")  # an updated engine: ask again
+            with patch("jesse.desktop_setup.accelerator_available", return_value=False) as ask:
+                self.assertFalse(setup.accelerator(runtime, "Vulkan"))
+                self.assertFalse(setup.accelerator(runtime, "Vulkan"))
+                self.assertEqual(ask.call_count, 1)
