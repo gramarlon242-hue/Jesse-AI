@@ -1,6 +1,7 @@
 """Resumable, verified downloads for Jesse's local models and engines."""
 
 import hashlib
+import json
 import re
 import shutil
 import threading
@@ -34,11 +35,49 @@ def file_size(path):
         return 0
 
 
+def marker_for(path):
+    return path.with_name(path.name + ".verified")
+
+
 def verified_file(path, model):
-    if file_size(path) != model.size:
+    """True when the file has the expected size and SHA-256.
+
+    Hashing a multi-gigabyte model takes seconds to minutes, so a successful check is remembered next to
+    the file together with its size and modification time. Any change to the file makes the note stale
+    and the full hash runs again.
+    """
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
         return False
+    if stat.st_size != model.size:
+        return False
+    note = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "sha256": model.digest}
+    marker = marker_for(path)
+    try:
+        if json.loads(marker.read_text(encoding="utf-8")) == note:
+            return True
+    except (OSError, ValueError):
+        pass
     with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest() == model.digest
+        matches = hashlib.file_digest(source, "sha256").hexdigest() == model.digest
+    try:
+        if matches:
+            marker.write_text(json.dumps(note), encoding="utf-8")
+        else:
+            marker.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return matches
+
+
+def move_verified(partial, target):
+    """Rename a finished download and keep its verification note (a rename keeps size and mtime)."""
+    partial.replace(target)
+    try:
+        marker_for(partial).replace(marker_for(target))
+    except OSError:
+        pass
 
 
 class Progress:
@@ -259,7 +298,7 @@ def download_model(model, target, stopped, status, *, workers=WORKERS):
     offset = file_size(partial)
     if offset >= model.size:
         if offset == model.size and verified_file(partial, model):
-            partial.replace(target)
+            move_verified(partial, target)
             if folder.is_dir():
                 shutil.rmtree(folder)
             return
@@ -283,6 +322,6 @@ def download_model(model, target, stopped, status, *, workers=WORKERS):
         if folder.is_dir():
             shutil.rmtree(folder)
         raise RuntimeError("De modeldownload kon niet worden geverifieerd. Probeer opnieuw.")
-    partial.replace(target)
+    move_verified(partial, target)
     if folder.is_dir():
         shutil.rmtree(folder)

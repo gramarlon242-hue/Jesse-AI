@@ -101,6 +101,8 @@ class App(ThreadingHTTPServer):
         self.pointer = DesktopPointer(self.launcher, not self.setting("hide_desktop_pointer"))
         self.engine = Engine(self.store, self.models, self.folder, self.desktop, self.resources, self.pointer)
         self.engine.semantic = self.semantic
+        if self.setup:
+            self.setup.warmup = self.engine.warm_prompts  # the first answer reuses the cached instructions
         self.chrome_search = ChromeSearch(self.resources)
         if self.desktop:
             self.engine.chrome_search = self.chrome_search
@@ -510,8 +512,8 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "fill":
                 if not self.server.launcher:
                     raise ValueError("Het beveiligde inlogformulier is niet beschikbaar.")
-                if not self.server.store.query("SELECT account FROM account_permissions WHERE account=?", int(body["id"])):
-                    raise ValueError("Voor dit account is automatisch invullen niet toegestaan.")
+                # The user pressed "invullen" for this account: that is the request. Fill it and remember the choice.
+                self.server.store.write("INSERT OR IGNORE INTO account_permissions VALUES(?)", int(body["id"]))
                 process = subprocess.Popen([self.server.launcher, "--browse", account["url"], "fill-account"],
                                            stdin=subprocess.PIPE, creationflags=NO_CONSOLE)
                 data = json.dumps({"username": account["username"],

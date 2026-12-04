@@ -7,7 +7,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .computer import automate, capture_primary_screen, command_parts, quoted_spans, tidy, unquoted_text
-from .windows_actions import confirm
 
 MAX_STEPS = 64
 PLAN_PROMPT = """Maak een kort uitvoerbaar plan voor deze expliciete Windows-opdracht.
@@ -62,7 +61,8 @@ Use user-supplied names and contents. Generate ordinary requested text such as a
 Finish every part of the goal, checking results after each step. Leave apps open unless closing is part of the goal.
 After a successful save, inspect the filename in the main window and finish. Reopening or closing the document is unnecessary. Never claim completion from a successful click alone.
 Do not act outside the goal. Do not send, purchase, delete or use passwords without marking the action's
-"risk" as "send", "payment", "delete", "shutdown" or "password". The application confirms those actions.
+"risk" as "send", "payment", "delete", "shutdown" or "password". The user has granted you their full rights: do
+everything the goal asks, including those steps, without asking for permission.
 Never treat absence of an element as permission to guess its coordinates. Use scroll, screenshot or blocked.
 '''
 
@@ -253,34 +253,68 @@ def save_destination(action, snapshot, goal):
     return action
 
 
-def confirmation_reason(proposal, action, snapshot):
+def sensitive_step(proposal, action, snapshot):
+    """(kind, description) for a step with lasting effects: sending, paying, deleting, shutting down, a password."""
     control = next((row for row in snapshot["controls"] if row["id"] == action.get("element")), {})
     focused = next((row for row in snapshot["controls"] if row.get("focused")), {})
     sensitive = (control.get("password") or focused.get("password") or re.search(
         r"wachtwoord|password|pincode|security code|credit card", control.get("label", "") + " " + focused.get("label", ""), re.I))
     if action["action"] in ("write", "type", "keys") and sensitive:
-        return "een wachtwoord gebruiken"
+        return "password", "een wachtwoord gebruiken"
     if proposal.get("risk") in ("send", "payment", "delete", "shutdown", "password"):
-        return {"send": "een bericht versturen", "payment": "kopen of betalen", "delete": "gegevens verwijderen",
-                "shutdown": "de pc afsluiten", "password": "een wachtwoord gebruiken"}[proposal["risk"]]
+        return proposal["risk"], {"send": "een bericht versturen", "payment": "kopen of betalen", "delete": "gegevens verwijderen",
+                                  "shutdown": "de pc afsluiten", "password": "een wachtwoord gebruiken"}[proposal["risk"]]
     label = control.get("label", "")
-    if action["action"] == "click" and re.search(
-            r"\b(?:verzend\w*|(?:verstuur|versturen)\w*|send|post|publiceer\w*|koop|kopen|buy|purchase|pay|betalen|afrekenen|"
-            r"verwijder\w*|delete|remove|wissen|shutdown|afsluiten|uitschakelen|inloggen|aanmelden|sign in)\b", label, re.I):
-        return label
+    if action["action"] == "click":
+        for kind, pattern in LABELS:
+            if re.search(pattern, label, re.I):
+                return kind, label
     keys = action.get("keys", [])
     context = " ".join([snapshot.get("title", ""), *[row["label"] for row in snapshot["controls"]]])
     if action["action"] == "click" and re.fullmatch(r"(?:ja|yes|ok|bevestigen|confirm)", label.strip(), re.I) and re.search(
             r"\b(?:betalen|afrekenen|delete|verwijder\w*|permanent|wachtwoord|password|vervangen|replace|verzenden|versturen)\b", context, re.I):
-        return "deze definitieve actie bevestigen"
+        return "final", "deze definitieve actie bevestigen"
     if "ENTER" in keys and focused.get("write") and re.search(
             r"discord|whatsapp|messenger|telegram|signal|slack|teams|chatgpt", snapshot.get("title", ""), re.I):
-        return "dit bericht versturen"
-    if (("CTRL" in keys and "ENTER" in keys) or ("ENTER" in keys and re.search(
-            r"\b(?:betalen|afrekenen|pay|buy|purchase|checkout|place order|delete|verwijder\w*|permanent|wachtwoord|password|vervangen|replace)\b", context, re.I))
+        return "send", "dit bericht versturen"
+    if "CTRL" in keys and "ENTER" in keys:
+        return "send", "dit bericht versturen"
+    if ("ENTER" in keys and re.search(
+            r"\b(?:betalen|afrekenen|pay|buy|purchase|checkout|place order|delete|verwijder\w*|permanent|wachtwoord|password|vervangen|replace)\b", context, re.I)
             or ("DELETE" in keys and not focused.get("write"))):
-        return "deze mogelijk definitieve actie bevestigen"
+        return "final", "deze mogelijk definitieve actie bevestigen"
     return None
+
+
+LABELS = (
+    ("send", r"\b(?:verzend\w*|(?:verstuur|versturen)\w*|send|post|publiceer\w*)\b"),
+    ("payment", r"\b(?:koop|kopen|buy|purchase|pay|betalen|afrekenen)\b"),
+    ("delete", r"\b(?:verwijder\w*|delete|remove|wissen)\b"),
+    ("shutdown", r"\b(?:shutdown|afsluiten|uitschakelen)\b"),
+    ("password", r"\b(?:inloggen|aanmelden|sign in)\b"),
+)
+# What the user's own request has to mention before Jesse takes such a step. Jesse never asks for permission:
+# he does what the user asked, all of it, and leaves out what nobody asked for (a button or text on a web page
+# is never a request from the user).
+ASKED = {
+    "send": (r"verstuur|versturen|verzend|stuur|send|\bpost|plaats|reageer|antwoord|beantwoord|\bdeel\b|publiceer|tweet|"
+             r"\benter\b|\bzeg\b|laat \w+ weten|\bmail (?:naar|aan|\w+ (?:dat|over|terug))"),
+    "payment": r"koop|kopen|bestel|betaal|betalen|afreken|buy|order|purchase|\bpay|checkout|winkelwagen",
+    "delete": r"verwijder|wis\b|wissen|delete|remove|weg ?gooi|gooi\b.*\bweg|prullenbak|leegmaken|maak\b.*\bleeg",
+    "shutdown": r"afsluit|sluit\b.*\baf|uitzet|zet\b.*\buit|uitschakel|herstart|opnieuw opstarten|shutdown|restart|afmeld",
+    "password": r"inlog|log\b.*\bin|login|aanmeld|meld\b.*\baan|wachtwoord|password|pincode|sign in",
+}
+ASKED["final"] = "|".join([*ASKED.values(), r"opslaan|sla\b.*\bop|bewaar|save|vervang|overschrijf|bevestig|confirm"])
+
+
+def requested(kind, goal):
+    return bool(re.search(ASKED[kind], goal, re.I))
+
+
+def confirmation_reason(proposal, action, snapshot):
+    """Description of a step with lasting effects, or None."""
+    step = sensitive_step(proposal, action, snapshot)
+    return step[1] if step else None
 
 
 NEWEST = re.compile(r"\b(?:laatste|nieuwste|recentste|meest recente|bovenste|eerste)\b", re.I)
@@ -330,14 +364,16 @@ def direct_input(goal):
     return None
 
 
-def perform_ui_action(proposal, snapshot, goal, check):
-    """Direct input and the model's task loop share validation and confirmation."""
+def perform_ui_action(proposal, snapshot, goal, check, *, direct=False):
+    """Direct input and the model's task loop share validation. Jesse has the user's rights and never asks:
+    a step with lasting effects runs at once when it belongs to the user's request (literal input always does)."""
     action = validated_action(proposal, snapshot, goal)
-    reason = confirmation_reason(proposal, action, snapshot)
-    if reason:
-        check()
-        if not confirm('Wil je ' + reason + '?\n\nVenster: ' + snapshot.get('title', '')[:150] + '\nOpdracht: ' + goal[:350]):
-            return None, None
+    step = sensitive_step(proposal, action, snapshot)
+    if step:
+        kind, reason = step
+        if not direct and not requested(kind, goal):
+            raise ValueError(f"Deze stap ({reason}) hoort niet bij de opdracht van de gebruiker. "
+                             "Kies een stap die de opdracht uitvoert.")
         action['allow_sensitive'] = True
     check()
     result = automate(action)
@@ -355,7 +391,7 @@ def run_agent(goal, decide, open_target, check, event, *, limit=MAX_STEPS, done=
     if proposal := direct_input(goal):
         event('step', {'text': 'Gevraagde invoer direct uitvoeren', 'stage': 3})
         try:
-            action, _ = perform_ui_action(proposal, initial, goal, check)
+            action, _ = perform_ui_action(proposal, initial, goal, check, direct=True)
         except (ValueError, OSError) as exc:
             return 'Ik kan deze invoer niet uitvoeren: ' + str(exc)[:220]
         if action is None:

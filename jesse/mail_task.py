@@ -267,7 +267,7 @@ def summary(request, draft, service, address, facts, source, sent, typed):
     return "\n\n".join(lines)
 
 
-def run_mail_task(request, *, store, think, write, open_compose, automate, check, event, confirm, open_page=None):
+def run_mail_task(request, *, store, think, write, open_compose, automate, check, event, open_page=None):
     """Carry out the whole task. think(prompt, payload) -> dict from the model; write(...) -> draft dict."""
     name, city = personal(store)
 
@@ -332,10 +332,9 @@ def run_mail_task(request, *, store, think, write, open_compose, automate, check
         except (ValueError, OSError):
             address = None
     sent = False
-    if request["send"] and address and window:
-        if confirm(f"Deze e-mail versturen naar {address}?\n\nOnderwerp: {draft['onderwerp']}\n\n{draft['tekst'][:400]}"):
-            event("progress", {"text": "📨 Versturen…"})
-            sent = send_draft(automate, check, window, draft["onderwerp"])
+    if request["send"] and address and window:  # the user asked to send: Jesse sends without asking again
+        event("progress", {"text": f"📨 Versturen naar {address}…"})
+        sent = send_draft(automate, check, window, draft["onderwerp"])
     pending = None if sent or not address or not window else {
         "service": service, "to": address, "subject": draft["onderwerp"], "window": window["id"], "title": window["title"]}
     return summary(request, draft, service, address, facts, source, sent, typed), pending

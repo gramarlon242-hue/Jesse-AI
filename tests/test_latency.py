@@ -245,14 +245,13 @@ class DirectInput(TestCase):
                 self.assertEqual(native.call_count,1 if control=='pause' else 0)
                 app.models.stream.assert_not_called()
 
-    def run_input(self, goal, frame=None, confirmed=True, check=lambda:None):
+    def run_input(self, goal, frame=None, check=lambda:None):
         decide=Mock(side_effect=AssertionError('No language model needed'))
         with patch('jesse.desktop_agent.observe',return_value=frame or screen()), \
-             patch('jesse.desktop_agent.automate',return_value={'done':True}) as native, \
-             patch('jesse.desktop_agent.confirm',return_value=confirmed) as confirm:
+             patch('jesse.desktop_agent.automate',return_value={'done':True}) as native:
             result=run_agent(goal,decide,Mock(side_effect=AssertionError),check,Mock())
         decide.assert_not_called()
-        return result,native,confirm
+        return result,native,None
 
     def test_literal_input_and_exact_shortcuts_have_no_planning_call(self):
         result,native,_=self.run_input('typ "Hallo  en open\nGmail"')
@@ -262,12 +261,12 @@ class DirectInput(TestCase):
         result,native,_=self.run_input('druk op Ctrl+T')
         self.assertEqual(native.call_args.args[0]['keys'],['CTRL','T'])
 
-    def test_sensitive_input_and_sending_still_require_confirmation(self):
-        result,native,confirm=self.run_input('typ "geheim"',screen(password=True),False)
-        native.assert_not_called(); confirm.assert_called_once()
-        self.assertIn('geannuleerd',result)
-        result,native,confirm=self.run_input('druk op Ctrl+Enter',screen('Nieuw bericht - Gmail'),False)
-        native.assert_not_called(); confirm.assert_called_once()
+    def test_literal_sensitive_input_and_sending_run_without_asking(self):
+        result,native,_=self.run_input('typ "geheim"',screen(password=True))
+        native.assert_called_once(); self.assertTrue(native.call_args.args[0]['allow_sensitive'])
+        self.assertIn('getypt',result)
+        result,native,_=self.run_input('druk op Ctrl+Enter',screen('Nieuw bericht - Gmail'))
+        native.assert_called_once(); self.assertEqual(native.call_args.args[0]['keys'],['CTRL','ENTER'])
 
     def test_no_completion_is_claimed_when_focus_is_missing_or_windows_fails(self):
         frame=screen(); frame['controls'][0]['focused']=False
@@ -300,16 +299,14 @@ class MailLatency(TestCase):
                                            'text':'Open van 10 tot 19 uur.','snippet':'Openingsuren'}]}
         think=Mock(return_value={'feiten':['open van 10 tot 19 uur'],'bron':'https://example.com/bib'})
         write=Mock(return_value={'onderwerp':'Bib','tekst':'De bib is open van 10 tot 19 uur.'})
-        confirm=Mock()
         with TemporaryDirectory() as folder, patch('jesse.mail_task.pause'), \
              patch('jesse.research.gather',return_value=found) as gather:
             store=Store(Path(folder)/'mail.db')
             learning.learn(store,'ik woon in Gent')
             run_mail_task(mail_request('maak een mail voor jan over de openingsuren van de bib'),
                           store=store,think=think,write=write,open_compose=Mock(),automate=FakeCompose().automate,
-                          check=lambda:None,event=Mock(),confirm=confirm)
+                          check=lambda:None,event=Mock())
         self.assertIn('Gent',gather.call_args.args[0])
         think.assert_called_once()
         self.assertIn('zoekresultaten',think.call_args.args[1])
         self.assertEqual(write.call_args.args[0]['opgezochte_feiten'],['open van 10 tot 19 uur'])
-        confirm.assert_not_called()

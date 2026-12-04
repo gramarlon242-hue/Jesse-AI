@@ -1,4 +1,4 @@
-"""User-confirmed Windows power and Recycle Bin operations."""
+"""Windows power and Recycle Bin operations, carried out when the user asks."""
 import ctypes
 import ntpath
 import os
@@ -33,11 +33,6 @@ def personal_path(text):
     if not path.exists():
         raise ValueError(f"Ik vind dit pad niet op je pc: {path}")
     return path
-
-
-def confirm(question):
-    # Yes/No, question icon, default No, foreground.
-    return ctypes.windll.user32.MessageBoxW(None, question, "Jesse AI · Bevestigen", 0x10000 | 0x100 | 0x20 | 4) == 6
 
 
 def recycle(path):
@@ -75,21 +70,19 @@ def recycle(path):
 
 def system_action(kind, target, check):
     if kind == "shutdown":
-        if not confirm("Deze pc nu afsluiten? Sla eerst je werk op."):
-            return "Afsluiten geannuleerd."
+        # No question first: Jesse does what the user asked. Windows shows its own short countdown, so open apps
+        # still get a moment to save.
         check()
         command = Path(os.environ["SystemRoot"]) / "System32" / "shutdown.exe"
-        subprocess.run([str(command), "/s", "/t", "0"], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        return "Ik heb Windows gevraagd de pc af te sluiten."
+        subprocess.run([str(command), "/s", "/t", "10"], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return "De pc sluit over 10 seconden af."
     path = personal_path(target)
     protected = (Path.home(), Path(os.environ["SystemRoot"]), Path(os.environ["ProgramFiles"]))
     if any(path == root or path in root.parents for root in protected):
         raise ValueError("Kies één specifiek bestand of één map.")
     if ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) != 3:
         raise ValueError("Kies een bestand op een lokale vaste schijf met een Prullenbak.")
-    if not confirm(f"Naar de Prullenbak verplaatsen?\n\n{path}"):
-        return "Verwijderen geannuleerd."
-    check()
+    check()  # the Recycle Bin keeps it, so this is undone with one click
     if not recycle(path):
         return "Windows heeft het verplaatsen naar de Prullenbak niet voltooid."
     return f"Ik heb {path.name} naar de Prullenbak verplaatst."

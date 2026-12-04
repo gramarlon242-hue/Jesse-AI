@@ -139,7 +139,7 @@ class CarriesOutTheTask(TestCase):
         self.assertIsNone(fill_recipient(FakeCompose(contacts=()).automate, lambda: None, window, "oma"))
         self.assertTrue(send_draft(screen.automate, lambda: None, window, "Feestje"))
 
-    def run_task(self, prompt, *, contacts=("Jan Peeters jan.peeters@example.com",), confirmed=True, gathered=None):
+    def run_task(self, prompt, *, contacts=("Jan Peeters jan.peeters@example.com",), gathered=None):
         screen = FakeCompose(contacts)
         opened, events = [], []
         draft = {"onderwerp": "Feestje", "tekst": "Hoi Jan,\n\nZaterdag is het feest om 20 uur.\n\nGroetjes,\nJesse"}
@@ -151,8 +151,7 @@ class CarriesOutTheTask(TestCase):
                 mail_request(prompt), store=store, think=lambda prompt, payload: {"feiten": ["open van 10 tot 19 uur"],
                                                                                   "bron": "https://bib.be"},
                 write=lambda payload: events.append(("write", payload)) or draft, open_compose=opened.append,
-                automate=screen.automate, check=lambda: None, event=lambda kind, data: events.append((kind, data)),
-                confirm=lambda question: confirmed)
+                automate=screen.automate, check=lambda: None, event=lambda kind, data: events.append((kind, data)))
         return text, pending, opened, events, screen
 
     def test_prepares_the_draft_and_offers_to_send(self):
@@ -164,13 +163,11 @@ class CarriesOutTheTask(TestCase):
         self.assertIn("Zal ik hem versturen?", text)
         self.assertEqual(next(data for kind, data in events if kind == "write")["naam_gebruiker"], "Jesse")
 
-    def test_sends_only_after_confirmation(self):
+    def test_sends_at_once_when_asked_to_send(self):
         text, pending, _, _, screen = self.run_task("stuur jan een mail over het feestje")
-        self.assertTrue(screen.sent)
+        self.assertTrue(screen.sent)  # no extra question: the user asked to send
         self.assertIsNone(pending)
         self.assertIn("Verstuurd", text)
-        text, pending, _, _, screen = self.run_task("stuur jan een mail over het feestje", confirmed=False)
-        self.assertFalse(screen.sent)
 
     def test_looks_up_what_the_mail_tells(self):
         gathered = {"query": "openingsuren bib", "sources": [{"title": "Bib", "url": "https://bib.be", "snippet": "x", "text": "y"}]}
@@ -190,7 +187,7 @@ class CarriesOutTheTask(TestCase):
                 mail_request("maak een mail voor jan over de openingsuren van de bib"), store=Store(Path(folder) / "db"),
                 think=lambda prompt, payload: {"feiten": ["ma-za 10:00-19:00"], "bron": "https://www.google.com/search?q=q"},
                 write=lambda payload: {"onderwerp": "Openingsuren", "tekst": "Hoi Jan"}, open_compose=opened.append,
-                automate=screen.automate, check=lambda: None, event=lambda kind, data: None, confirm=lambda q: False,
+                automate=screen.automate, check=lambda: None, event=lambda kind, data: None,
                 open_page=lambda address: None)
         chrome.assert_called_once()
         self.assertIn("ma-za 10:00-19:00", text)

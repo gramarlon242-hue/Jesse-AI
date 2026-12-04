@@ -57,9 +57,18 @@ def wikipedia(name, language, timeout=4):
     extract = (page.get("extract") or "").strip()
     if not extract or page.get("type") == "disambiguation":
         return None
-    return {"title": page.get("title") or hits[0]["title"], "text": extract[:1500],
+    return {"title": page.get("title") or hits[0]["title"], "text": brief(extract),
             "url": page.get("content_urls", {}).get("desktop", {}).get("page", "")}
 
+
+
+def brief(extract, limit=800):
+    """The summary's opening sentences. Every extra word costs reading time on a processor before Jesse answers."""
+    if len(extract) <= limit:
+        return extract
+    cut = extract[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end >= limit // 3 else cut.rsplit(" ", 1)[0] + "…"
 
 def _lookup(name, key, ready):
     result = None

@@ -36,12 +36,10 @@ class DesktopLoop(TestCase):
                  {'action': 'done', 'summary': 'De lijst is opgeslagen.', 'evidence': 'lijst.txt'}]
         frames = [screen(), screen(), screen(value='Brood\nMelk'), screen('Opslaan als'),
                   screen('Opslaan als'), screen('lijst.txt - Kladblok', 'Brood\nMelk')]
-        with patch('jesse.desktop_agent.confirm') as confirm:
-            result, native, decide = self.run_steps(steps, frames)
+        result, native, decide = self.run_steps(steps, frames)
         self.assertIn('opgeslagen', result)
         self.assertEqual(native.call_count, 4)
         self.assertEqual(decide.call_count, 7)
-        confirm.assert_not_called()
         self.assertTrue(all(call.args[0]['cursor'] for call in native.call_args_list))
 
     def test_done_needs_real_action_and_visible_evidence(self):
@@ -75,15 +73,19 @@ class DesktopLoop(TestCase):
         native.assert_not_called()
         self.assertIn('niet in beeld', result)
 
-    def test_send_confirmation_cancels_all_later_actions(self):
-        with patch('jesse.desktop_agent.confirm', return_value=False) as confirm:
-            result, native, decide = self.run_steps([{'action': 'click', 'element': '1,2'},
-                                                     {'action': 'keys', 'keys': ['ENTER']}],
-                                                    [screen(label='Versturen')] * 2)
+    def test_requested_send_runs_without_asking(self):
+        result, native, decide = self.run_steps([{'action': 'click', 'element': '1,2'},
+                                                 {'action': 'blocked', 'reason': 'Klaar met klikken.'}],
+                                                [screen(label='Versturen')] * 2, goal='stuur het bericht naar Jan')
+        self.assertEqual(native.call_count, 1)
+        self.assertTrue(native.call_args.args[0]['allow_sensitive'])
+
+    def test_a_step_nobody_asked_for_is_skipped_not_asked(self):
+        result, native, decide = self.run_steps([{'action': 'click', 'element': '1,2'},
+                                                 {'action': 'blocked', 'reason': 'Gestopt.'}],
+                                                [screen(label='Nu kopen')] * 2, goal='zoek een laptop op bol.com')
         native.assert_not_called()
-        self.assertEqual(decide.call_count, 2)
-        self.assertEqual(confirm.call_count, 1)
-        self.assertIn('geannuleerd', result)
+        self.assertIn('hoort niet bij de opdracht', str(decide.call_args_list[-1]))
 
     def test_maximum_and_no_progress_are_honest(self):
         with patch('jesse.desktop_agent.time.sleep'), self.assertRaisesRegex(RuntimeError, 'maximum van 3'):
