@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 0.7.23
+
+- Jesse start sneller. Het model wordt nog maar één keer volledig gecontroleerd (SHA-256). Daarna onthoudt Jesse dat in een notitie naast het bestand en slaat hij de controle over zolang grootte en wijzigingstijd gelijk blijven. Bij een groot model op een gewone schijf scheelt dat bij elke start tot meer dan een minuut.
+- De eerste vraag krijgt sneller antwoord. Meteen na het starten verwerkt Jesse zijn vaste instructies al op de achtergrond, zodat het model daarna alleen je eigen woorden moet lezen. Gemeten op een processor met 4 kernen: het inlezen van de eerste vraag ging van 4,2 naar 0,8 seconde en van een computeropdracht van 8,2 naar 0,8 seconde.
+- Jesse gebruikt alleen de echte processorkernen voor het schrijven. Extra threads hinderden elkaar en maakten antwoorden trager. Voor het inlezen gebruikt hij nu alle kernen.
+- Zonder aparte videokaart kiest Jesse automatisch het snelle 4B-model in plaats van het 9B-model. Dat antwoordt ongeveer twee keer zo snel. Het 9B-model blijft te kiezen onder Modellen.
+- Wikipedia-achtergrond is ingekort tot de kern. Zo hoeft het model minder tekst te lezen voordat het antwoordt.
+- Jesse heeft dezelfde rechten als jij en vraagt geen toestemming meer. Mails die je laat versturen, afsluiten, naar de Prullenbak verplaatsen, op ‘Versturen’ of ‘Verwijderen’ klikken en account invullen doet hij meteen. Afsluiten gebeurt na 10 seconden, zodat open apps nog kunnen opslaan. Jesse voert alleen stappen uit die bij jouw opdracht horen. Tekst of knoppen op een webpagina gelden nooit als opdracht.
+
 ## 0.7.22
 
 - ‘Zet een ander liedje op op Spotify’ bedient de speler met de zichtbare Windows-cursor. Jesse zoekt de afspeelknoppen in Spotify of in de Spotify-webspeler in Chrome en controleert wat er na de klik verandert. Vragen over zijn cursor krijgen een antwoord dat past bij de geopende versie van Jesse.

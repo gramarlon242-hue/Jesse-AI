@@ -33,6 +33,7 @@ def read_json(base, path, data=None, timeout=10, headers=None):
 
 def hardware(root):
     memory = None
+    cores = None
     gpus = []
     vram = []
     if os.name == "nt":
@@ -40,17 +41,20 @@ def hardware(root):
         script = (
             "$ErrorActionPreference='Stop'; "
             "$pc=Get-CimInstance Win32_ComputerSystem; "
-            "$cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name); "
+            "$cpus=@(Get-CimInstance Win32_Processor); "
+            "$cpu=($cpus | Select-Object -First 1 -ExpandProperty Name); "
+            "$cores=($cpus | Measure-Object -Property NumberOfCores -Sum).Sum; "
             "$devices=@(Get-CimInstance Win32_VideoController); "
             "$gpu=@($devices | Select-Object -ExpandProperty Name); "
             "$vram=@($devices | ForEach-Object { @{name=$_.Name;vram_mib=[math]::Floor($_.AdapterRAM/1MB)} }); "
-            "@{ram=$pc.TotalPhysicalMemory;gpus=$gpu;cpu=$cpu;vram=$vram}|ConvertTo-Json -Compress -Depth 3"
+            "@{ram=$pc.TotalPhysicalMemory;gpus=$gpu;cpu=$cpu;cores=$cores;vram=$vram}|ConvertTo-Json -Compress -Depth 3"
         )
         try:
             output = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", script],
                                              timeout=5, creationflags=NO_CONSOLE)
             details = json.loads(output)
             memory, gpus, cpu = details["ram"], details["gpus"], details["cpu"] or cpu
+            cores = details.get("cores") if isinstance(details.get("cores"), int) else None
             vram = [row for row in details.get('vram', []) if isinstance(row, dict)
                     and isinstance(row.get('name'), str) and isinstance(row.get('vram_mib'), (int, float))]
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
@@ -65,9 +69,11 @@ def hardware(root):
         except (OSError, ValueError):
             pass
         try:
-            match = re.search(r"^model name\s*:\s*(.+)$", Path("/proc/cpuinfo").read_text(), re.M)
+            info = Path("/proc/cpuinfo").read_text()
+            match = re.search(r"^model name\s*:\s*(.+)$", info, re.M)
             if match:
                 cpu = match[1]
+            cores = len(set(re.findall(r"^physical id\s*:\s*(\d+)\s*$.*?^core id\s*:\s*(\d+)\s*$", info, re.M | re.S))) or None
         except OSError:
             pass
     try:
@@ -88,6 +94,7 @@ def hardware(root):
         "os": "Windows" if os.name == "nt" else platform.system(),
         "cpu": cpu,
         "threads": os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count(),
+        "cores": cores,  # physical cores; None when unknown
         "ram_bytes": memory,
         "free_bytes": shutil.disk_usage(root).free,
         "gpus": gpus,

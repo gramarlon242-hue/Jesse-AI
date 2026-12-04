@@ -202,14 +202,15 @@ class ThinksAndLooksThingsUp(TestCase):
 
 
 class PicksTheSmartestModelThatFits(TestCase):
-    def test_nine_billion_needs_sixteen_gigabytes_and_eight_threads(self):
+    def test_nine_billion_needs_sixteen_gigabytes_eight_threads_and_a_graphics_card(self):
         from jesse.desktop_setup import DETAILED, SMART, preferred_chat_model
         gib = 1024 ** 3
         with TemporaryDirectory() as folder, patch("jesse.desktop_setup.shutil.disk_usage",
                                                    return_value=Mock(free=100 * gib)):
-            self.assertIs(preferred_chat_model(16 * gib, Path(folder), 12), SMART)
-            self.assertIs(preferred_chat_model(16 * gib, Path(folder), 4), DETAILED)
-            self.assertIs(preferred_chat_model(12 * gib, Path(folder), 12), DETAILED)
+            self.assertIs(preferred_chat_model(16 * gib, Path(folder), 12, graphics=True), SMART)
+            self.assertIs(preferred_chat_model(16 * gib, Path(folder), 12), DETAILED)  # processor only: fast 4B
+            self.assertIs(preferred_chat_model(16 * gib, Path(folder), 4, graphics=True), DETAILED)
+            self.assertIs(preferred_chat_model(12 * gib, Path(folder), 12, graphics=True), DETAILED)
 
 
 class FollowsTheConversation(TestCase):

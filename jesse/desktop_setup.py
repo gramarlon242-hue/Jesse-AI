@@ -75,11 +75,12 @@ def model_choices(data):
     return options
 
 
-def preferred_chat_model(ram, data, threads=0):
+def preferred_chat_model(ram, data, threads=0, graphics=False):
     folder = data / "models"
     free = shutil.disk_usage(data).free
-    # The 9B model is much smarter but needs a 16 GB pc with a reasonably fast processor.
-    options = ((SMART, 15), (DETAILED, 11), (ASSISTANT, 7)) if threads >= 8 else ((DETAILED, 11), (ASSISTANT, 7))
+    # The 9B model is smarter but answers about twice as slowly as the 4B on a processor alone. Automatic
+    # choice takes it only with a dedicated graphics card; anyone can still pick it in the settings.
+    options = ((SMART, 15), (DETAILED, 11), (ASSISTANT, 7)) if threads >= 8 and graphics else ((DETAILED, 11), (ASSISTANT, 7))
     for model, minimum in options:
         path = folder / model.filename
         if ram >= minimum * 1024 ** 3 and (file_size(path) == model.size or
@@ -98,6 +99,21 @@ def automatic_vulkan(hardware):
                for gpu in hardware.get('vram', []))
 
 
+def dedicated_graphics(hardware):
+    """A graphics card that runs the 9B model quickly. Windows reports at most 4 GiB in its old field, and
+    integrated graphics usually report 2 GiB or less."""
+    return automatic_vulkan(hardware) and any(gpu.get('vram_mib', 0) >= 3900 for gpu in hardware.get('vram', []))
+
+
+def cpu_threads(hardware):
+    """(generation, prompt) threads. Generation waits for memory: more threads than physical cores (or than
+    eight) only get in each other's way. Reading the prompt is pure arithmetic and uses every physical core."""
+    logical = hardware.get("threads") or 1
+    cores = hardware.get("cores") or (logical // 2 if logical >= 8 else logical)
+    cores = max(1, min(cores, logical))
+    return max(1, min(cores, 8)), max(1, min(cores, 16))
+
+
 class DesktopSetup:
     def __init__(self, hardware, runtime, data, gpu_runtime=None, *, vision=False, choice=None, cuda_runtime=None, adapter=None):
         self.runtime = runtime
@@ -110,11 +126,12 @@ class DesktopSetup:
         self.vision = vision
         if vision:
             self.directory /= "vision"
-        self.threads = max(1, min(hardware["threads"] or 1, 6))
+        self.threads, self.batch_threads = cpu_threads(hardware)
         ram = hardware.get("ram_bytes") or 0
         # Two engines may run (chat and vision). Do not let each grow an 8 GiB prompt archive.
         self.cache_mib = max(128, min(1024, int(ram) // (32 * 1024**2)))
-        self.preferred = VISION if vision else choice or preferred_chat_model(ram, data, hardware["threads"] or 0)
+        self.preferred = VISION if vision else choice or preferred_chat_model(
+            ram, data, hardware["threads"] or 0, bool(gpu_runtime or cuda_runtime) and dedicated_graphics(hardware))
         self.upgrade = None
         self.model = self.preferred
         self.lock = threading.Lock()
@@ -124,6 +141,7 @@ class DesktopSetup:
         self.worker = None
         self.state = "starting"
         self.detail = "Jesse bereidt zijn lokale taalmodel voor…"
+        self.warmup = None  # set by the app: returns message lists whose fixed start is cached after launch
         if not vision:
             self.install()
 
@@ -240,6 +258,27 @@ class DesktopSetup:
             logging.exception("Local desktop model setup failed")
             self.set_status("failed", "Jesse kon het model niet voorbereiden. Controleer je internetverbinding en probeer opnieuw.")
 
+    def warm(self, base, headers):
+        """Process the fixed instructions once, before the user asks anything. llama.cpp keeps them in its
+        prompt cache (in the slot and in --cache-ram), so the first answer starts as fast as a follow-up."""
+        try:
+            prompts = self.warmup()
+        except Exception:
+            logging.warning("Jesse kon de opwarmprompts niet maken.", exc_info=True)
+            return
+        for messages in prompts:
+            if self.stopped.is_set() or self.connection() is None:
+                return
+            payload = {"model": self.model.name, "messages": messages, "max_tokens": 1, "temperature": 0,
+                       "cache_prompt": True, "stream": False}
+            if self.model.name.startswith(("Qwen3.5-", "Qwen3.8-")):
+                payload["chat_template_kwargs"] = {"enable_thinking": False}  # the same template as normal chat
+            try:
+                read_json(base, "/v1/chat/completions", payload, timeout=300, headers=headers)
+            except (OSError, ValueError):
+                logging.info("Opwarmen van het model is overgeslagen.", exc_info=True)
+                return
+
     def fetch_quietly(self, model, target):
         try:
             if self.has_space(model):
@@ -291,7 +330,7 @@ class DesktopSetup:
                 str(runtime), "--model", str(target), "--alias", self.model.name,
                 "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
                 "--ctx-size", "8192" if self.model in (SMART, EXPERT) else "6144" if self.model in (DETAILED, ASSISTANT) else "4096",
-                "--parallel", "1", "--threads", str(self.threads),
+                "--parallel", "1", "--threads", str(self.threads), "--threads-batch", str(self.batch_threads),
                 "--cache-ram", str(self.cache_mib),
                 "--n-gpu-layers", "auto" if device in ("Vulkan", "CUDA") else "0", "--no-webui", *vision_args,
                 *(["--lora", str(self.adapter)] if self.adapter else []),
@@ -310,6 +349,8 @@ class DesktopSetup:
                         self.endpoint = (base, headers, self.model.name, self.model.size)
                         self.state, self.detail = "done", "Jesse is klaar om te chatten."
                         self.device = device
+                    if self.warmup and not self.vision:
+                        threading.Thread(target=self.warm, args=(base, headers), daemon=True).start()
                     return True
             except (OSError, ValueError):
                 pass

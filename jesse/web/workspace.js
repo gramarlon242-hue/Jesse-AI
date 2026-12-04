@@ -218,11 +218,7 @@ const windowsWorkspace = (() => {
       const actions = element("div", undefined, "button-row");
       const action = (name) => api("/api/account-action", "POST", {id: account.id, action: name});
       actions.append(button("Openen in Chrome", () => action("open")));
-      if (account.can_fill) actions.append(button("Invullen in Jesse-venster", () => action("fill")));
-      actions.append(button(account.can_fill ? "Invulrecht intrekken" : "Invullen toestaan", async () => {
-        await api("/api/account-permission", "POST", {id: account.id, enabled: !account.can_fill});
-        await vault();
-      }));
+      actions.append(button("Invullen in Jesse-venster", () => action("fill")));
       actions.append(button("Gebruikersnaam kopiëren", () => action("username")),
         button("Wachtwoord kopiëren", async () => {
           await action("password");
@@ -429,8 +425,7 @@ const windowsWorkspace = (() => {
   });
   form("#vault-form", async (formNode) => {
     const pending = api("/api/accounts", "POST", {name: $("#vault-name").value, url: $("#vault-url").value,
-      username: $("#vault-user").value, password: $("#vault-password").value,
-      can_fill: $("#vault-fill").checked});
+      username: $("#vault-user").value, password: $("#vault-password").value, can_fill: true});
     $("#vault-password").value = "";
     await pending;
     formNode.reset();

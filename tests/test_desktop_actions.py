@@ -37,18 +37,15 @@ class DesktopActions(TestCase):
         self.assertIsNone(parse_command("hoe zet ik mijn pc uit?"))
         self.assertIsNone(parse_command("zet mijn pc niet uit"))
 
-    def test_shutdown_requires_confirmation_and_checks_cancellation(self):
+    def test_shutdown_runs_when_asked_and_checks_cancellation(self):
         self.assertEqual(parse_command("kan jij mijn computer afzetten?")[0], "shutdown")
-        with patch("jesse.windows_actions.confirm", return_value=False), patch("subprocess.run") as run:
-            self.assertIn("geannuleerd", system_action("shutdown", None, lambda: None))
-            run.assert_not_called()
-        with patch("jesse.windows_actions.confirm", return_value=True), patch("subprocess.run") as run, \
+        with patch("subprocess.run") as run, \
              patch.dict(os.environ, SystemRoot="C:/Windows"), patch("subprocess.CREATE_NO_WINDOW", 0, create=True):
             with self.assertRaises(InterruptedError):
                 system_action("shutdown", None, Mock(side_effect=InterruptedError))
             run.assert_not_called()
-            system_action("shutdown", None, lambda: None)
-            self.assertEqual(run.call_args.args[0][1:], ["/s", "/t", "0"])
+            self.assertIn("10 seconden", system_action("shutdown", None, lambda: None))
+            self.assertEqual(run.call_args.args[0][1:], ["/s", "/t", "10"])
 
     def test_click_resolves_one_named_control(self):
         action = parse_command('klik op "Volgende" in Testvenster')
@@ -70,18 +67,14 @@ class DesktopActions(TestCase):
         self.assertIsNone(planned_desktop_action(prompt, '{"action":"shutdown","target":"GitHub"}'))
         self.assertFalse(indirect_desktop_request("Kan je uitleg geven over een website openen?"))
 
-    def test_recycle_only_the_confirmed_path(self):
+    def test_recycle_moves_the_named_path_without_asking(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "voorbeeld.txt"
             path.write_text("test")
             with patch("jesse.windows_actions.personal_path", return_value=path), \
                  patch("jesse.windows_actions.ctypes.windll", create=True) as native, \
-                 patch("jesse.windows_actions.confirm", side_effect=[False, True]) as confirm, \
                  patch("jesse.windows_actions.recycle", return_value=True) as recycle, \
                  patch.dict(os.environ, SystemRoot="C:/Windows", ProgramFiles="C:/Program Files"):
                 native.kernel32.GetDriveTypeW.return_value = 3
-                self.assertIn("geannuleerd", system_action("recycle", str(path), lambda: None))
-                recycle.assert_not_called()
                 self.assertIn("Prullenbak", system_action("recycle", str(path), lambda: None))
                 recycle.assert_called_once_with(path)
-                self.assertIn(str(path), confirm.call_args.args[0])

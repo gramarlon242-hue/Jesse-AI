@@ -8,7 +8,7 @@ Each case is (sentence, expected). Expected is one of:
 - ("program", label) / ("folder", label): open a Windows program or folder
 - ("ask",): ask which one is meant before doing anything
 - ("help",), ("capture",), ("shutdown",), ("windows",): the built-in actions
-- ("recycle", target): move a file to the Recycle Bin (Windows still asks to confirm)
+- ("recycle", target): move a file to the Recycle Bin (at once, the Recycle Bin keeps it)
 - ("tool", name): make something in the chat (images, documents, audio, ...)
 """
 YT = "https://www.youtube.com/"
